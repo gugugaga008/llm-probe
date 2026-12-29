@@ -4,22 +4,27 @@ import type { LogEntry } from '../types';
 import { ModalMask } from './ModalMask';
 import { RefreshButton } from './RefreshButton';
 
+interface LogFilters {
+  level: string;
+  category: string;
+  q: string;
+}
+
 interface LogDrawerProps {
+  filters: LogFilters;
+  onFiltersChange: (filters: LogFilters) => void;
   onClose: () => void;
   notify: (msg: string, type?: 'ok' | 'warn' | 'info') => void;
 }
 
 const LEVELS = ['ALL', 'INFO', 'WARN', 'ERROR'] as const;
-let lastFilters = { level: 'ALL', category: 'all', q: '' };
 
-export function LogDrawer({ onClose, notify }: LogDrawerProps) {
+export function LogDrawer({ filters, onFiltersChange, onClose, notify }: LogDrawerProps) {
+  const { level, category, q } = filters;
   const [entries, setEntries] = useState<LogEntry[]>([]);
   const [categories, setCategories] = useState<string[]>([]);
   const [logDir, setLogDir] = useState('');
   const [currentFile, setCurrentFile] = useState('');
-  const [level, setLevel] = useState(lastFilters.level);
-  const [category, setCategory] = useState(lastFilters.category);
-  const [q, setQ] = useState(lastFilters.q);
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [expandedId, setExpandedId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
@@ -42,10 +47,9 @@ export function LogDrawer({ onClose, notify }: LogDrawerProps) {
   }, [level, category, q, notify]);
 
   useEffect(() => {
-    lastFilters = { level, category, q };
     void load();
     return () => { latestRequest.current++; };
-  }, [level, category, q, load]);
+  }, [load]);
 
   useEffect(() => {
     if (!autoRefresh) return;
@@ -113,7 +117,7 @@ export function LogDrawer({ onClose, notify }: LogDrawerProps) {
               <button
                 key={lv}
                 className={`seg-b ${level === lv ? 'active' : ''}`}
-                onClick={() => setLevel(lv)}
+                onClick={() => onFiltersChange({ ...filters, level: lv })}
               >
                 {lv === 'ALL' ? '全部' : lv}
               </button>
@@ -125,7 +129,7 @@ export function LogDrawer({ onClose, notify }: LogDrawerProps) {
             style={{ width: 140, height: 32, padding: '0 10px' }}
             value={category}
             aria-label="日志分类"
-            onChange={(e) => setCategory(e.target.value)}
+            onChange={(e) => onFiltersChange({ ...filters, category: e.target.value })}
             data-tip="按模块分类筛选日志"
           >
             <option value="all">全部分类</option>
@@ -142,7 +146,7 @@ export function LogDrawer({ onClose, notify }: LogDrawerProps) {
             style={{ flex: 1, minWidth: 180, height: 32 }}
             placeholder="搜索模型、接口、报错关键词…"
             value={q}
-            onChange={(e) => setQ(e.target.value)}
+            onChange={(e) => onFiltersChange({ ...filters, q: e.target.value })}
           />
           <span className="mono log-secondary">
             {entries.length} 条

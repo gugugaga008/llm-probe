@@ -37,6 +37,7 @@ export function SupplierModal({ editing, onClose, onSaved, notify }: SupplierMod
   const [smartText, setSmartText] = useState('');
   const [pasteSummary, setPasteSummary] = useState('');
   const pasteRef = useRef<HTMLTextAreaElement>(null);
+  const awaitingPasteInput = useRef(false);
   const [parsedBadges, setParsedBadges] = useState<string[] | null>(null);
   const [parseWarn, setParseWarn] = useState('');
 
@@ -118,11 +119,27 @@ export function SupplierModal({ editing, onClose, onSaved, notify }: SupplierMod
   };
 
   const handleSmartPaste = (event: React.ClipboardEvent<HTMLTextAreaElement>) => {
-    const pasted = event.clipboardData.getData('text/plain');
+    const pasted = event.clipboardData?.getData('text') || event.clipboardData?.getData('text/plain');
+    awaitingPasteInput.current = !pasted;
     if (!pasted) return;
     event.preventDefault();
     const { value, selectionStart, selectionEnd } = event.currentTarget;
     applySmartParse(value.slice(0, selectionStart) + pasted + value.slice(selectionEnd));
+  };
+
+  const handleSmartInput = (event: React.FormEvent<HTMLTextAreaElement>) => {
+    const raw = event.currentTarget.value;
+    const { inputType, isComposing } = event.nativeEvent as InputEvent;
+    const fromPaste = awaitingPasteInput.current || inputType === 'insertFromPaste';
+    awaitingPasteInput.current = false;
+    if (raw === smartText && (!fromPaste || !raw)) return;
+    if (fromPaste || (!isComposing && raw.length > smartText.length + 1)) {
+      applySmartParse(raw);
+      return;
+    }
+    setSmartText(raw);
+    setParsedBadges(null);
+    setParseWarn('');
   };
 
   const handleFieldSmartPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
@@ -364,25 +381,22 @@ export function SupplierModal({ editing, onClose, onSaved, notify }: SupplierMod
               </button>
             </div>
           </div>
-          <textarea
-            ref={pasteRef}
-            hidden={!!pasteSummary}
-            className="smart-textarea"
-            spellCheck={false}
-            autoComplete="off"
-            value={smartText}
-            onPaste={handleSmartPaste}
-            onChange={(event) => {
-              setSmartText(event.target.value);
-              setParsedBadges(null);
-              setParseWarn('');
-            }}
-            placeholder="粘贴一大段论坛分享、.env、curl、JSON 或 Base64 编码密钥…"
-          />
-          {parsedBadges && (
+          {!pasteSummary && (
+            <textarea
+              ref={pasteRef}
+              className="smart-textarea"
+              spellCheck={false}
+              autoComplete="off"
+              value={smartText}
+              onPaste={handleSmartPaste}
+              onInput={handleSmartInput}
+              placeholder="粘贴一大段论坛分享、.env、curl、JSON 或 Base64 编码密钥…"
+            />
+          )}
+          {(pasteSummary || parsedBadges) && (
             <div className="parsed-pills" role="status">
               {pasteSummary && <span className="p-badge ok">✓ {pasteSummary}</span>}
-              {parsedBadges.map((b, i) => (
+              {parsedBadges?.map((b, i) => (
                 <span key={i} className="p-badge ok">
                   ✓ {b}
                 </span>

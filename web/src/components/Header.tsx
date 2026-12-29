@@ -64,8 +64,10 @@ export function Header({
           <button
             className={`btn-icon ${railOpen ? 'active' : ''}`}
             onClick={onToggleRail}
-            data-tip="展开或收起左侧快捷中转站列表"
-            aria-label="快捷中转站"
+            data-tip="侧边历史栏"
+            aria-label="切换侧边历史栏"
+            aria-controls="side-rail"
+            aria-expanded={railOpen}
           >
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
               <rect x="3" y="3" width="18" height="18" rx="2" />

@@ -8,6 +8,14 @@ export interface ParsedCredential {
   base64Decoded: boolean;
 }
 
+function extractBareKey(text: string): string | undefined {
+  const matches = text.matchAll(/\b(sk-proj-|sk-ant-|sk-|AIza|cr_|gsk_|xai-)([^\s\p{C}"'`]+)/gu);
+  for (const [, prefix, token] of matches) {
+    const body = token.replace(/[,;)\]}]+$/, '');
+    if (body.length >= (prefix === 'AIza' ? 20 : 12)) return prefix + body;
+  }
+}
+
 export function tryDecodeBase64Key(token: string): string | null {
   if (!token || token.length < 20 || token.length > 320) return null;
   if (!/^[A-Za-z0-9+/=_-]+$/.test(token)) return null;
@@ -15,12 +23,7 @@ export function tryDecodeBase64Key(token: string): string | null {
     const std = token.replace(/-/g, '+').replace(/_/g, '/');
     const pad = std.length % 4 === 0 ? std : std + '='.repeat(4 - (std.length % 4));
     const decoded = atob(pad).trim();
-    if (/^(sk-[A-Za-z0-9_-]{12,}|AIza[0-9A-Za-z_-]{20,}|cr_[A-Za-z0-9_-]{12,}|gsk_[A-Za-z0-9_-]{12,}|xai-[A-Za-z0-9_-]{12,})/.test(decoded)) {
-      return decoded;
-    }
-    if (/https?:\/\/[^\s]+/.test(decoded) && /(sk-|AIza|cr_|gsk_|xai-)/.test(decoded)) {
-      return decoded;
-    }
+    if (extractBareKey(decoded)) return decoded;
   } catch {
     // ignore invalid base64
   }
@@ -76,10 +79,7 @@ export function parseSmartText(text: string): ParsedCredential | null {
     baseUrl = filtered[0] || allUrls[0];
   }
 
-  const keyMatch = working.match(
-    /\b(sk-ant-[A-Za-z0-9_-]{12,}|sk-proj-[A-Za-z0-9_-]{12,}|sk-[A-Za-z0-9_-]{14,}|AIza[0-9A-Za-z_-]{20,}|cr_[A-Za-z0-9_-]{12,}|gsk_[A-Za-z0-9_-]{12,}|xai-[A-Za-z0-9_-]{12,})\b/
-  );
-  const apiKey = base64Decoded ? keyMatch?.[1] : namedKey || keyMatch?.[1];
+  const apiKey = (!base64Decoded && namedKey) || extractBareKey(working);
   if (baseUrl && apiKey && (baseUrl.includes(apiKey) || (namedKey && baseUrl.includes(namedKey)))) {
     baseUrl = baseUrl.split(/[?#]/)[0];
     if (baseUrl.includes(apiKey) || (namedKey && baseUrl.includes(namedKey))) baseUrl = undefined;

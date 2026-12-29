@@ -27,6 +27,7 @@ import { mergeChecks } from './utils/audit';
 import { BrandIcon } from './components/Icons';
 import { Header } from './components/Header';
 import { LogDrawer } from './components/LogDrawer';
+import { topModal } from './components/ModalMask';
 import { SupplierModal } from './components/SupplierModal';
 import { TooltipHost } from './components/TooltipHost';
 import { ChannelsView } from './views/ChannelsView';
@@ -39,6 +40,8 @@ import { AdvancedView } from './views/AdvancedView';
 import { SchedulesView } from './views/SchedulesView';
 
 type AuditEvents = AuditEventPayloads & { sample: LiveSampleState };
+
+const narrowViewport = window.matchMedia('(width < 960px)');
 
 interface ToastItem {
   id: number;
@@ -138,6 +141,26 @@ export function App() {
   const [view, setView] = useState<ViewName>(initialRoute.view);
   const [prevView, setPrevView] = useState<ViewName>(initialRoute.view === 'report' ? 'history' : initialRoute.view);
   const [railOpen, setRailOpen] = useState(false);
+  const [narrow, setNarrow] = useState(narrowViewport.matches);
+  const railOverlay = narrow && railOpen;
+
+  useEffect(() => {
+    const update = () => setNarrow(narrowViewport.matches);
+    narrowViewport.addEventListener('change', update);
+    return () => narrowViewport.removeEventListener('change', update);
+  }, []);
+
+  useEffect(() => {
+    if (!railOverlay) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing || event.repeat || topModal()) return;
+      event.preventDefault();
+      setRailOpen(false);
+      document.querySelector<HTMLButtonElement>('[aria-controls="side-rail"]')?.focus({ preventScroll: true });
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [railOverlay]);
 
   const [channels, setChannels] = useState<Channel[]>([]);
   const [records, setRecords] = useState<AuditRecord[]>([]);
@@ -161,6 +184,7 @@ export function App() {
   const [refModels, setRefModels] = useState<RefModel[]>([]);
   const [drawPool, setDrawPool] = useState<DrawPool>(DEFAULT_DRAW_POOL);
   const [logsOpen, setLogsOpen] = useState(false);
+  const [logFilters, setLogFilters] = useState({ level: 'ALL', category: 'all', q: '' });
   const [loading, setLoading] = useState(true);
 
   const [opts, setOpts] = useState<AuditOptions>({
@@ -379,6 +403,7 @@ export function App() {
 
   useEffect(() => {
     const onPopState = () => {
+      if (narrowViewport.matches) setRailOpen(false);
       const parsed = parsePathname(window.location.pathname);
       if (parsed.view !== 'report') {
         setPrevView(parsed.view);
@@ -422,6 +447,7 @@ export function App() {
 
   const navigate = useCallback(
     (next: ViewName, reportId?: string) => {
+      if (narrowViewport.matches) setRailOpen(false);
       if (next !== 'report') setPrevView(next);
       if (next === 'report' && reportId !== undefined) {
         setActiveReportId(reportId);
@@ -918,7 +944,8 @@ export function App() {
       />
 
       <div className="workspace-layout">
-        <aside className={`side-rail ${railOpen ? 'open' : ''}`} aria-label="快捷中转站列表">
+        <div className={`rail-backdrop ${railOverlay ? 'open' : ''}`} aria-hidden="true" onClick={() => setRailOpen(false)} />
+        <aside id="side-rail" className={`side-rail ${railOpen ? 'open' : ''}`} inert={!railOpen} aria-label="侧边历史栏">
           <div className="rail-inner">
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
               <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--ink-3)', letterSpacing: '0.03em' }}>
@@ -935,7 +962,8 @@ export function App() {
                 {channels.map((ch) => {
                   const isActive = ch.id === selectedChannelId;
                   return (
-                    <div
+                    <button
+                      type="button"
                       key={ch.id}
                       className={`rail-item ${isActive ? 'active' : ''}`}
                       onClick={() => {
@@ -955,7 +983,7 @@ export function App() {
                           </div>
                         </div>
                       </div>
-                    </div>
+                    </button>
                   );
                 })}
               </div>
@@ -963,7 +991,7 @@ export function App() {
           </div>
         </aside>
 
-        <main className="main-canvas">
+        <main className="main-canvas" inert={railOverlay}>
           <div className="page-wrap">
             {loading ? (
               <div className="empty-state">正在连接本地 ModelLens 引擎…</div>
@@ -1123,7 +1151,9 @@ export function App() {
         />
       )}
 
-      {logsOpen && <LogDrawer onClose={() => setLogsOpen(false)} notify={notify} />}
+      {logsOpen && (
+        <LogDrawer filters={logFilters} onFiltersChange={setLogFilters} onClose={() => setLogsOpen(false)} notify={notify} />
+      )}
 
       <div id="toasts" aria-live="polite">
         {toasts.map((t) => (
