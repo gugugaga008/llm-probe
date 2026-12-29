@@ -3,6 +3,7 @@ import type { Channel } from '../types';
 import { PROTO_INFO } from '../types';
 import { chunkKey } from '../utils/smartPaste';
 import { BrandIcon, EyeIcon } from '../components/Icons';
+import { ModalMask } from '../components/ModalMask';
 
 interface ChannelsViewProps {
   channels: Channel[];
@@ -65,7 +66,7 @@ export function ChannelsView({ channels, onAdd, onEdit, onDelete, onGoTest, noti
                 <tr key={ch.id} className="b-row" style={{ cursor: 'default' }}>
                   <td>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
-                      <BrandIcon model={ch.models[0] || ch.name} brand={ch.brand} size={16} />
+                      <BrandIcon brand={ch.brand || ch.models[0] || ch.name} size={16} />
                       <div>
                         <div style={{ fontWeight: 600 }}>{ch.name}</div>
                         {ch.keyAlias && <div style={{ fontSize: '0.73rem', color: 'var(--ink-3)' }}>{ch.keyAlias}</div>}
@@ -127,7 +128,7 @@ export function ChannelsView({ channels, onAdd, onEdit, onDelete, onGoTest, noti
             <div key={ch.id} style={{ padding: '16px 0', borderBottom: '1px solid var(--line)', display: 'flex', flexDirection: 'column', gap: 9 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}>
                 <div className="provider-identity">
-                  <BrandIcon model={ch.models[0] || ch.name} brand={ch.brand} size={16} />
+                  <BrandIcon brand={ch.brand || ch.models[0] || ch.name} size={16} />
                   <strong className="truncate" title={ch.name}>{ch.name}</strong>
                   <span className="tag-m">{PROTO_INFO[ch.proto].label}</span>
                 </div>
@@ -165,7 +166,7 @@ export function ChannelsView({ channels, onAdd, onEdit, onDelete, onGoTest, noti
       )}
 
       {deleting && (
-        <div className="modal-mask" onClick={(e) => e.target === e.currentTarget && setDeleting(null)}>
+        <ModalMask label="移除供应商" onClose={() => setDeleting(null)}>
           <div className="modal-panel">
             <div className="modal-head">
               <h2 style={{ fontSize: '1rem', fontWeight: 700, margin: 0 }}>移除供应商</h2>
@@ -193,7 +194,7 @@ export function ChannelsView({ channels, onAdd, onEdit, onDelete, onGoTest, noti
               </button>
             </div>
           </div>
-        </div>
+        </ModalMask>
       )}
     </div>
   );

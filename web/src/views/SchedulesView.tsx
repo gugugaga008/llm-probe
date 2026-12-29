@@ -59,6 +59,14 @@ export function SchedulesView({ channels, notify, onOpenRecord, schedules, setSc
   const [expanded, setExpanded] = useState<string | null>(null);
   const [runs, setRuns] = useState<ScheduleRun[]>([]);
   const [submitting, setSubmitting] = useState<string[]>([]);
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!confirmDelete) return;
+    const timer = window.setTimeout(() => setConfirmDelete(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [confirmDelete]);
 
   const active = schedules.find((item) => item.id === expanded);
   useEffect(() => {
@@ -97,7 +105,20 @@ export function SchedulesView({ channels, notify, onOpenRecord, schedules, setSc
       setSubmitting((prev) => prev.filter((id) => id !== schedule.id));
     }
   };
-  const remove = async (id: string) => { try { await api.deleteSchedule(id); setSchedules((prev) => prev.filter((item) => item.id !== id)); } catch (error) { notify((error as Error).message, 'warn'); } };
+  const remove = async (id: string) => {
+    if (confirmDelete !== id || deleting) return;
+    setConfirmDelete(null);
+    setDeleting(id);
+    try {
+      await api.deleteSchedule(id);
+      setSchedules((prev) => prev.filter((item) => item.id !== id));
+      setExpanded((current) => current === id ? null : current);
+    } catch (error) {
+      notify((error as Error).message, 'warn');
+    } finally {
+      setDeleting(null);
+    }
+  };
   const countdown = (at: string) => { if (!at) return '等待安排'; const ms = new Date(at).getTime() - Date.now(); if (ms <= 0) return '即将执行'; const minutes = Math.ceil(ms / 60000); return minutes < 60 ? `${minutes} 分钟后` : `${Math.ceil(minutes / 60)} 小时后`; };
   const statusText = (schedule: Schedule) => schedule.maxRuns > 0 && schedule.completedRuns >= schedule.maxRuns ? '已完成' : schedule.enabled ? '运行中' : '已暂停';
   const baseline = (items: ScheduleRun[]) => { const counts = new Map<string, number>(); items.forEach((item) => counts.set(item.fpMatchModel, (counts.get(item.fpMatchModel) || 0) + 1)); return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || ''; };
@@ -171,7 +192,14 @@ export function SchedulesView({ channels, notify, onOpenRecord, schedules, setSc
             {busy ? <><span className="spin-sm" aria-hidden="true" />采样中…</> : '立即抽测'}
           </button>
           {status !== '已完成' && <button className="btn-quiet" onClick={() => void toggle(schedule)}>{schedule.enabled ? '暂停' : '恢复'}</button>}
-          <button className="btn-danger-quiet" onClick={() => void remove(schedule.id)}>删除</button>
+          {confirmDelete === schedule.id ? <>
+            <button className="btn-danger-quiet confirm-delete" onClick={() => void remove(schedule.id)}>确认删除</button>
+            <button className="btn-quiet" onClick={() => setConfirmDelete(null)}>取消</button>
+          </> : (
+            <button className="btn-danger-quiet" disabled={!!deleting} onClick={() => setConfirmDelete(schedule.id)}>
+              {deleting === schedule.id ? '删除中…' : '删除'}
+            </button>
+          )}
         </div>
         {expanded === schedule.id && <div className="schedule-timeline">
           <div className="timeline-head"><strong>稳定性时间线</strong><span>{runs.length} 次记录</span></div>

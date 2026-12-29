@@ -1,6 +1,14 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { AuditRecord } from '../types';
 import { normalizeSvgForDisplay } from './Icons';
+import { ModalMask, topModal } from './ModalMask';
+
+const frameEscape = 'modellens:lightbox-escape';
+const frameKeys = `<script>window.addEventListener('keydown', event => {
+  if (event.isTrusted && event.key === 'Escape' && !event.isComposing && !event.repeat) {
+    parent.postMessage('${frameEscape}', '*');
+  }
+}, true);</script>`;
 
 interface LightboxModalProps {
   record: AuditRecord;
@@ -19,7 +27,19 @@ export function LightboxModal({ record, baseRecord, kind, initialMode = 'single'
   const [checker, setChecker] = useState(false);
   const [splitPct, setSplitPct] = useState(50);
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const frameRef = useRef<HTMLIFrameElement>(null);
   const dragging = useRef(false);
+
+  useEffect(() => {
+    if (kind !== '3d' || mode !== 'single') return;
+    const onMessage = (event: MessageEvent) => {
+      const frame = frameRef.current;
+      if (frame && event.source === frame.contentWindow && event.data === frameEscape &&
+          document.activeElement === frame && topModal()?.contains(frame)) onClose();
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [kind, mode, onClose]);
 
   const normalizedSvg = useMemo(
     () => (record.pelican2dSvg ? normalizeSvgForDisplay(record.pelican2dSvg) : ''),
@@ -51,7 +71,7 @@ export function LightboxModal({ record, baseRecord, kind, initialMode = 'single'
   const zoomPct = `${Math.round(zoom * 86)}%`;
 
   return (
-    <div className="modal-mask" onClick={(e) => e.target === e.currentTarget && onClose()}>
+    <ModalMask label={`${record.channelName} · ${record.declaredModel} 绘图预览`} onClose={onClose}>
       <div className="modal-panel wide">
         <div className="modal-head">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -82,7 +102,7 @@ export function LightboxModal({ record, baseRecord, kind, initialMode = 'single'
             <button className="btn-line" style={{ height: 28, fontSize: '0.76rem' }} onClick={handleDownload}>
               下载
             </button>
-            <button className="btn-icon" onClick={onClose}>
+            <button className="btn-icon" onClick={onClose} aria-label="关闭预览">
               ✕
             </button>
           </div>
@@ -122,9 +142,10 @@ export function LightboxModal({ record, baseRecord, kind, initialMode = 'single'
               {mode === 'single' && kind === '3d' && (
                 record.pelican3dHtml ? (
                   <iframe
+                    ref={frameRef}
                     title="pelican-3d"
                     sandbox="allow-scripts"
-                    srcDoc={record.pelican3dHtml}
+                    srcDoc={record.pelican3dHtml.replace(/^(?:\s*<!doctype[^>]*>)?/i, `$&${frameKeys}`)}
                     style={{ width: '100%', height: '100%', border: 0, background: '#fff' }}
                   />
                 ) : (
@@ -194,6 +215,6 @@ export function LightboxModal({ record, baseRecord, kind, initialMode = 'single'
           </>
         )}
       </div>
-    </div>
+    </ModalMask>
   );
 }

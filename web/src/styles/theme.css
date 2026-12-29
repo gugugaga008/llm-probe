@@ -5,6 +5,7 @@
 :root {
   --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", "PingFang SC", "Hiragino Sans GB", sans-serif;
   --font-mono: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  --label-size: max(12px, 0.82rem);
 
   --bg: #FFFFFF;
   --bg-subtle: #F7F7F9;
@@ -390,6 +391,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .req-pill.bad { background: var(--bad-soft); color: var(--bad); }
 .spin-sm { width: 11px; height: 11px; border: 1.7px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin 0.7s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: no-preference) {
+  .refresh-spin { animation: spin 500ms var(--ease); }
+}
 
 .led-bar { display: grid; grid-template-columns: repeat(22, 1fr); gap: 3px; height: 3.5px; }
 .led-seg { border-radius: 1px; background: var(--dash-off); transition: background 140ms ease; }
@@ -591,7 +595,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 }
 
 /* Supplier Modal */
-.modal-mask { position: fixed; inset: 0; background: rgba(9, 9, 11, 0.56); backdrop-filter: blur(5px); z-index: 100; display: grid; place-items: center; padding: 20px; animation: fadeM 160ms var(--ease); }
+.modal-mask { position: fixed; inset: 0; background: rgba(9, 9, 11, 0.56); backdrop-filter: blur(5px); z-index: 100; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 20px; animation: fadeM 160ms var(--ease); }
 @keyframes fadeM { from { opacity: 0; } to { opacity: 1; } }
 @keyframes popIn { from { opacity: 0; transform: scale(0.97) translateY(6px); } to { opacity: 1; transform: scale(1) translateY(0); } }
 
@@ -616,7 +620,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   background: var(--bg); color: var(--ink); font-family: var(--font-mono); font-size: 0.77rem; resize: vertical;
 }
 .smart-textarea:focus { outline: none; border-color: var(--ink); }
-.parsed-pills { display: flex; flex-wrap: wrap; gap: 6px; font-size: 0.74rem; animation: fadeUp 160ms var(--ease); }
+.parsed-pills { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: var(--label-size); animation: fadeUp 160ms var(--ease); }
 
 .sup-body { padding: 18px 28px 14px; display: flex; flex-direction: column; gap: 16px; }
 .form-row { display: grid; grid-template-columns: 82px 1fr; gap: 16px; align-items: start; }
@@ -662,6 +666,18 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .modal-panel.wide { max-width: 980px; }
 .modal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid var(--line); margin-bottom: 16px; }
 .modal-foot { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); display: flex; justify-content: flex-end; gap: 8px; }
+
+.log-drawer, .log-drawer :is(.chk, .seg-b, .input, .btn-line, .btn-quiet, .btn-danger-quiet, .tag-m) {
+  font-size: var(--label-size);
+}
+.log-drawer .modal-head { flex-wrap: wrap; }
+.log-drawer .btn-danger-quiet:not(:hover), .log-secondary, .log-entry .tag-m { color: var(--ink-2); }
+.log-entry { display: grid; grid-template-columns: 156px 50px 92px minmax(0, 1fr); gap: 10px; align-items: baseline; }
+[data-theme="warm"] .log-entry { --ok: #116635; --warn: #924008; }
+[data-theme="warm"] .log-entry .log-secondary { color: #39342D; }
+.log-detail { margin-left: 6px; color: var(--ink); font-weight: 600; white-space: nowrap; }
+.log-detail:hover { text-decoration: underline; }
+.log-meta { margin: 6px 0 2px 328px; }
 
 .lb-stage { height: 460px; background: var(--bg-stage); border: 1px solid var(--line); border-radius: 10px; position: relative; overflow: hidden; display: grid; place-items: center; user-select: none; }
 .lb-stage.checker { background-image: linear-gradient(45deg, var(--line) 25%, transparent 25%), linear-gradient(-45deg, var(--line) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, var(--line) 75%), linear-gradient(-45deg, transparent 75%, var(--line) 75%); background-size: 20px 20px; background-position: 0 0, 0 10px, 10px -10px, -10px 0px; }
@@ -833,7 +849,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   .schedule-progress { grid-column: 2; grid-row: 1; }
   .schedule-chevron { grid-column: 3; grid-row: 1 / 3; }
 }
-.schedule-actions { display: flex; justify-content: flex-end; gap: 2px; padding: 0 12px 8px; }
+.schedule-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px; padding: 0 12px 8px; }
+.schedule-actions .confirm-delete { color: var(--bad); background: var(--bad-soft); font-weight: 600; }
 .schedule-timeline { padding: 14px; border-top: 1px solid var(--line); }
 .timeline-head { display: flex; justify-content: space-between; margin-bottom: 9px; font-size: 0.82rem; } .timeline-head span { color: var(--ink-3); }
 .timeline-row { min-width: 760px; display: grid; grid-template-columns: 1.2fr 1fr 1.3fr 0.7fr 1.1fr; gap: 12px; align-items: center; padding: 9px 8px; border-top: 1px solid var(--line); font-size: 0.77rem; }
@@ -862,6 +879,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   color: var(--ink-2); font-size: 0.78rem; font-weight: 500;
   display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; flex-shrink: 0;
 }
+.sup-brand-badge:hover, .sup-brand-badge[aria-expanded="true"] {
+  color: var(--ink); background: var(--bg-hover); border-color: var(--ink-3);
+}
+.sup-brand-badge[aria-expanded="true"] svg:last-child { transform: rotate(180deg); }
 
 /* DrawingWaitStage: Monochrome Editorial × Dubias Pixel-Plotter Blueprint */
 .pelican-duo .exhibit { min-width: 0; }
@@ -946,7 +967,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; flex-wrap: wrap;
 }
 .slot-reel {
-  display: inline-flex; align-items: center; gap: 6px;
+  display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%;
   padding: 3px 8px 3px 7px; border-radius: 7px;
   border: 1px solid var(--line); background: var(--bg-subtle);
   transition: border-color var(--t-fast) var(--ease), background var(--t-fast) var(--ease);
@@ -962,23 +983,23 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   100% { border-color: var(--line); background: var(--bg-subtle); }
 }
 .slot-reel-lbl {
-  font-size: 0.69rem; font-weight: 600; color: var(--ink-3);
+  font-size: max(12px, 0.78rem); font-weight: 600; color: var(--ink-3);
   letter-spacing: 0.02em; white-space: nowrap;
 }
 .slot-reel-window {
-  height: 22px; min-width: 72px; max-width: 148px; overflow: hidden;
-  position: relative; display: flex; align-items: center;
+  min-width: 72px; max-width: 148px; overflow: hidden;
 }
 .slot-reel-track {
-  display: flex; flex-direction: column; will-change: transform;
-  transition: transform 360ms cubic-bezier(0.18, 0.88, 0.28, 1);
+  display: grid; grid-template-columns: minmax(0, 1fr);
 }
-.slot-reel.spinning .slot-reel-track {
+.slot-reel.spinning .slot-reel-item {
   transition: transform 120ms linear;
 }
 .slot-reel-item {
-  height: 22px; line-height: 22px; font-size: 0.78rem; font-weight: 600;
-  color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  grid-area: 1 / 1; display: flex; align-items: center; min-width: 0; min-height: 22px;
+  line-height: 1.5; font-size: var(--label-size); font-weight: 600;
+  color: var(--ink); overflow-wrap: anywhere;
+  transition: transform 360ms cubic-bezier(0.18, 0.88, 0.28, 1);
 }
 .slot-sep {
   color: var(--ink-4); font-size: 0.75rem; font-family: var(--font-mono); user-select: none;
@@ -1000,6 +1021,14 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   .wordmark-cn { display: none; }
   .top-nav { min-width: 0; gap: 16px; overflow-x: auto; scrollbar-width: none; }
   .top-nav::-webkit-scrollbar { display: none; }
+  .top-nav, .bench-wrap {
+    --edge-shade: color-mix(in srgb, var(--ink) 14%, transparent);
+    background:
+      linear-gradient(to right, var(--bg) 50%, transparent) left / 36px 100% no-repeat local,
+      linear-gradient(to left, var(--bg) 50%, transparent) right / 36px 100% no-repeat local,
+      linear-gradient(to right, var(--edge-shade), transparent) left / 18px 100% no-repeat scroll,
+      linear-gradient(to left, var(--edge-shade), transparent) right / 18px 100% no-repeat scroll;
+  }
   .nav-link { flex: none; white-space: nowrap; outline-offset: -2px; }
   .nav-slider { bottom: 0; }
   .side-rail { position: fixed; top: 56px; bottom: 0; z-index: 30; overflow-y: auto; }
@@ -1022,6 +1051,12 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   .btn-icon, .mat-btn, .btn-danger-quiet { min-width: 40px; }
   .btn-icon { flex-shrink: 0; }
   .mat-tools { opacity: 1; }
+  .modal-mask { padding: 12px; }
+  .modal-panel { padding: 16px; }
+  .modal-head { flex-wrap: wrap; }
+  .log-entry { grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px 8px; }
+  .log-entry > :last-child { grid-column: 1 / -1; }
+  .log-meta { margin-left: 0; }
   .launch-hero { padding: 10px 0 24px; }
   .hero-ambient { max-width: 100%; }
   .launch-h1 { font-size: 1.65rem; text-wrap: balance; }
@@ -1032,6 +1067,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   .seg-b, .chk, .picker-box, .picker-box select { min-height: 40px; }
   .picker-box select { align-self: stretch; }
   .slot-reels { flex-basis: 100%; }
+  .slot-reel { padding: 6px 10px; gap: 10px; min-height: 38px; }
+  .slot-reel-window { min-width: 0; max-width: none; flex: 1; }
+  .slot-reel-item { font-size: max(13px, 0.9rem); padding-block: 2px; }
   .slot-roll-btn { margin-left: auto; }
   .board-title, .deck-bar > div, .dh-label, .rm-sub, .cand-more-row { flex-wrap: wrap; }
   .advanced-detail { padding-inline: 14px; }
@@ -1062,7 +1100,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   .pref-controls { grid-template-columns: minmax(0, 1fr); }
   .swatch-row { gap: 8px; }
   .param-group > div { width: 100%; justify-content: space-between; }
-  .slot-reels { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .slot-reels { display: grid; grid-template-columns: minmax(0, 1fr); align-items: stretch; }
   .slot-sep { display: none; }
   .advanced-tests-grid { grid-auto-rows: auto; }
 }

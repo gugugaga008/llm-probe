@@ -467,9 +467,11 @@ export function ReportView({
                           {record.pelican2dSvg}
                         </pre>
                       ) : (
-                        <div
+                        <button
                           key={animKey}
                           className="mat-svg-wrap"
+                          aria-label="放大 2D 绘图"
+                          style={{ cursor: 'zoom-in' }}
                           dangerouslySetInnerHTML={{ __html: normalizeSvgForDisplay(record.pelican2dSvg) }}
                         />
                       )

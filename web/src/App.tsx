@@ -378,21 +378,6 @@ export function App() {
   }, [stopStream]);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (supplierModalOpen) {
-          setSupplierModalOpen(false);
-          setEditingChannel(null);
-        } else if (logsOpen) {
-          setLogsOpen(false);
-        }
-      }
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [supplierModalOpen, logsOpen]);
-
-  useEffect(() => {
     const onPopState = () => {
       const parsed = parsePathname(window.location.pathname);
       if (parsed.view !== 'report') {
@@ -960,7 +945,7 @@ export function App() {
                       data-tip={`${ch.name} · ${PROTO_INFO[ch.proto].label}`}
                     >
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                        <BrandIcon model={ch.models[0] || ch.name} brand={ch.brand} size={15} />
+                        <BrandIcon brand={ch.brand || ch.models[0] || ch.name} size={15} />
                         <div style={{ minWidth: 0 }}>
                           <div style={{ fontSize: '0.84rem', fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                             {ch.name}

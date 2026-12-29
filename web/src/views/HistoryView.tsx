@@ -4,6 +4,7 @@ import { EFFORT_LABELS, PROTO_INFO } from '../types';
 import { formatTps, verdictLabel } from '../utils/audit';
 import { formatTimeShort, getAuthPct, tierTextCls, tpsTier, ttftTier } from '../utils/smartPaste';
 import { BrandIcon } from '../components/Icons';
+import { ModalMask } from '../components/ModalMask';
 
 interface HistoryViewProps {
   records: AuditRecord[];
@@ -105,7 +106,7 @@ export function HistoryView({ records, onOpenReport, onClearAll }: HistoryViewPr
       )}
 
       {confirmOpen && (
-        <div className="modal-mask" onClick={(e) => e.target === e.currentTarget && setConfirmOpen(false)}>
+        <ModalMask label="清空所有检测记录" onClose={() => setConfirmOpen(false)}>
           <div className="modal-panel">
             <div className="modal-head">
               <h2 style={{ fontSize: '1rem', fontWeight: 700, margin: 0 }}>清空所有检测记录</h2>
@@ -132,7 +133,7 @@ export function HistoryView({ records, onOpenReport, onClearAll }: HistoryViewPr
               </button>
             </div>
           </div>
-        </div>
+        </ModalMask>
       )}
     </div>
   );

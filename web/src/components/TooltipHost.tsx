@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { topModal } from './ModalMask';
 
 export function TooltipHost() {
   const tipRef = useRef<HTMLDivElement | null>(null);
@@ -8,6 +9,8 @@ export function TooltipHost() {
     if (!tipEl) return;
     let timer: number | null = null;
     let activeNode: Element | null = null;
+    let activeUrl = '';
+    let activeModal: Element | undefined;
     let lastHide = 0;
 
     const place = (el: Element) => {
@@ -26,14 +29,23 @@ export function TooltipHost() {
     };
 
     const hide = (markWarm: boolean) => {
+      observer.disconnect();
       if (timer !== null) {
         window.clearTimeout(timer);
         timer = null;
       }
       if (tipEl.classList.contains('show') && markWarm) lastHide = Date.now();
       activeNode = null;
+      activeModal = undefined;
       tipEl.classList.remove('show');
     };
+
+    const observer = new MutationObserver((changes) => {
+      if (!activeNode?.isConnected || activeUrl !== location.href || activeModal !== topModal() ||
+          changes.some(({ target }) => activeNode?.contains(target))) {
+        hide(false);
+      }
+    });
 
     const onOver = (e: MouseEvent) => {
       const target = e.target as Element | null;
@@ -43,33 +55,42 @@ export function TooltipHost() {
         return;
       }
       if (el === activeNode) return;
-      if (timer !== null) window.clearTimeout(timer);
+      hide(false);
+      activeModal = topModal();
+      if (activeModal && !activeModal.contains(el)) return;
       activeNode = el;
+      activeUrl = location.href;
+      observer.observe(document.body, { childList: true, subtree: true, attributeFilter: ['data-tip', 'hidden'] });
       const delay = Date.now() - lastHide < 300 ? 150 : 500;
       timer = window.setTimeout(() => {
-        if (activeNode === el && document.body.contains(el)) place(el);
+        if (activeNode === el && el.isConnected && activeUrl === location.href) place(el);
+        else hide(false);
       }, delay);
     };
 
     const onOut = (e: MouseEvent) => {
-      if (activeNode && !activeNode.contains(e.relatedTarget as Node | null)) {
+      if (activeNode && (!(e.relatedTarget instanceof Node) || !activeNode.contains(e.relatedTarget))) {
         hide(true);
       }
     };
-    const onDown = () => hide(false);
-    const onScroll = () => hide(false);
+    const dismiss = () => hide(false);
+    const navigation = (window as Window & { navigation?: EventTarget }).navigation;
+    const controller = new AbortController();
+    const { signal } = controller;
 
-    document.addEventListener('mouseover', onOver);
-    document.addEventListener('mouseout', onOut);
-    document.addEventListener('mousedown', onDown);
-    document.addEventListener('scroll', onScroll, true);
+    document.addEventListener('mouseover', onOver, { signal });
+    document.addEventListener('mouseout', onOut, { signal });
+    for (const type of ['pointerdown', 'click', 'scroll']) {
+      document.addEventListener(type, dismiss, { capture: true, signal });
+    }
+    window.addEventListener('popstate', dismiss, { signal });
+    window.addEventListener('hashchange', dismiss, { signal });
+    window.addEventListener('blur', dismiss, { signal });
+    navigation?.addEventListener('currententrychange', dismiss, { signal });
 
     return () => {
-      if (timer !== null) window.clearTimeout(timer);
-      document.removeEventListener('mouseover', onOver);
-      document.removeEventListener('mouseout', onOut);
-      document.removeEventListener('mousedown', onDown);
-      document.removeEventListener('scroll', onScroll, true);
+      controller.abort();
+      dismiss();
     };
   }, []);
 

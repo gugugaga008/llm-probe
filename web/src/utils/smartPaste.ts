@@ -36,7 +36,11 @@ export function parseSmartText(text: string): ParsedCredential | null {
   let working = text;
   let base64Decoded = false;
 
-  const tokens = text.split(/[\s"'`,;:{}()[\]]+/).filter(Boolean);
+  const namedKey = text.match(
+    /\b(?:(?:openai_|anthropic_|x-)?api[_-]?key|access[_-]?token|auth[_-]?token|authorization)["'`]?\s*[:=]\s*["'`]?(?:Bearer\s+)?([^\s\p{C}"'`,;]{8,})/iu
+  )?.[1];
+  const tokens = new Set(text.split(/[\s"'`,;:{}()[\]]+/).filter(Boolean));
+  if (namedKey) tokens.add(namedKey);
   for (const tk of tokens) {
     if (/^(sk-|AIza|https?:)/i.test(tk)) continue;
     const dec = tryDecodeBase64Key(tk);
@@ -75,7 +79,11 @@ export function parseSmartText(text: string): ParsedCredential | null {
   const keyMatch = working.match(
     /\b(sk-ant-[A-Za-z0-9_-]{12,}|sk-proj-[A-Za-z0-9_-]{12,}|sk-[A-Za-z0-9_-]{14,}|AIza[0-9A-Za-z_-]{20,}|cr_[A-Za-z0-9_-]{12,}|gsk_[A-Za-z0-9_-]{12,}|xai-[A-Za-z0-9_-]{12,})\b/
   );
-  const apiKey = keyMatch ? keyMatch[1] : undefined;
+  const apiKey = base64Decoded ? keyMatch?.[1] : namedKey || keyMatch?.[1];
+  if (baseUrl && apiKey && (baseUrl.includes(apiKey) || (namedKey && baseUrl.includes(namedKey)))) {
+    baseUrl = baseUrl.split(/[?#]/)[0];
+    if (baseUrl.includes(apiKey) || (namedKey && baseUrl.includes(namedKey))) baseUrl = undefined;
+  }
 
   if (!baseUrl && !apiKey) return null;
 
@@ -123,7 +131,11 @@ export function normEndpointPreview(raw: string, proto: Proto): string {
 
 export function chunkKey(key: string, visible: boolean): string {
   if (!key) return '未填写';
-  return visible ? key.replace(/(.{4})/g, '$1 ').trim() : `${key.slice(0, 7)} •••• •••• ${key.slice(-4)}`;
+  if (visible) return key.replace(/(.{4})/gu, '$1 ').trim();
+  const chars = Array.from(key);
+  if (chars.length <= 6) return '••••••••';
+  if (chars.length <= 12) return `${chars.slice(0, 2).join('')}••••${chars.slice(-2).join('')}`;
+  return `${chars.slice(0, 7).join('')} •••• •••• ${chars.slice(-4).join('')}`;
 }
 
 export function formatTimeShort(iso: string): string {

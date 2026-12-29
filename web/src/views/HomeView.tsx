@@ -332,7 +332,7 @@ export function HomeView({
           <div className="console-primary">
             <div className="picker-box" data-tip="选择要检测的已保存中转站">
               <span className="picker-label">中转站</span>
-              {curCh && <BrandIcon model={curCh.models[0] || curCh.name} brand={curCh.brand} size={16} />}
+              {curCh && <BrandIcon brand={curCh.brand || curCh.models[0] || curCh.name} size={16} />}
               <select
                 value={curCh?.id || ''}
                 onChange={(e) => onSelectChannel(e.target.value)}
@@ -569,16 +569,14 @@ export function HomeView({
                       <div className={cls}>
                         <span className="slot-reel-lbl">{lbl}</span>
                         <div className="slot-reel-window">
-                          <div
-                            className="slot-reel-track"
-                            style={{
-                              alignSelf: 'flex-start',
-                              transform: `translateY(-${reel.index * 22}px)`,
-                              transition: reel.instant ? 'none' : undefined,
-                            }}
-                          >
+                          <div className="slot-reel-track">
                             {reel.track.map((item, itemIdx) => (
-                              <div key={`${idx}-${itemIdx}-${item}`} className="slot-reel-item">
+                              <div key={`${idx}-${itemIdx}-${item}`} className="slot-reel-item"
+                                aria-hidden={itemIdx !== reel.index}
+                                style={{
+                                  transform: `translateY(${(itemIdx - reel.index) * 100}%)`,
+                                  transition: reel.instant ? 'none' : undefined,
+                                }}>
                                 {item}
                               </div>
                             ))}
@@ -611,7 +609,7 @@ export function HomeView({
               onClick={() => onSelectChannel(c.id)}
               data-tip={`切换目标为 ${c.name}`}
             >
-              <BrandIcon model={c.models[0] || c.name} brand={c.brand} size={14} />
+              <BrandIcon brand={c.brand || c.models[0] || c.name} size={14} />
               <span className="truncate">{c.name}</span>
             </button>
           ))}

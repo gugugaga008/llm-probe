@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../api/client';
+import { RefreshButton } from '../components/RefreshButton';
 import type { DBStats, DensityMode, LibraryInfo, ProxyConfig, ScaleMode, TextureMode, ThemeMode } from '../types';
 
 interface SettingsViewProps {
@@ -328,7 +329,7 @@ export function SettingsView({
           <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
               <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--ink-2)' }}>网络代理</span>
-              <span className={`status-dual ${proxy.effectiveEnabled ? 'ok' : ''}`} style={{ fontSize: '0.74rem', color: proxy.effectiveEnabled ? 'var(--ok)' : 'var(--ink-3)' }}>
+              <span className={`status-dual ${proxy.effectiveEnabled ? 'ok' : ''}`} style={{ fontSize: 'var(--label-size)', color: proxy.effectiveEnabled ? 'var(--ok)' : 'var(--ink-2)' }}>
                 <span className="s-dot" style={{ background: proxy.effectiveEnabled ? 'var(--ok)' : 'var(--ink-4)' }} />
                 {proxy.effectiveEnabled ? `已开启 · ${proxy.effectiveUrl.replace(/^https?:\/\//, '')}` : '直连模式'}
               </span>
@@ -369,15 +370,14 @@ export function SettingsView({
               >
                 应用
               </button>
-              <button
-                className="btn-quiet"
-                style={{ height: 34, fontSize: '0.78rem', whiteSpace: 'nowrap' }}
+              <RefreshButton
+                style={{ height: 34, fontSize: 'var(--label-size)' }}
                 disabled={scanningProxy}
                 onClick={handleScanProxy}
                 data-tip="重新探测环境变量与 7890/7897/10808/1087/6152 等常用代理端口"
               >
                 {scanningProxy ? '扫描中…' : '扫描端口'}
-              </button>
+              </RefreshButton>
             </div>
 
             {proxy.detected.length > 0 ? (
@@ -388,7 +388,7 @@ export function SettingsView({
                     <button
                       key={`${cand.source}-${cand.url}`}
                       className={`q-relay ${active ? 'active' : ''}`}
-                      style={{ height: 26, fontSize: '0.73rem', padding: '0 9px' }}
+                      style={{ height: 26, fontSize: 'var(--label-size)', padding: '0 9px' }}
                       onClick={() => {
                         setProxyUrlInput(cand.url);
                         void onProxySave('on', cand.url);
@@ -403,7 +403,7 @@ export function SettingsView({
                 })}
               </div>
             ) : (
-              <div style={{ fontSize: '0.74rem', color: 'var(--ink-4)', marginTop: 8 }}>
+              <div style={{ fontSize: 'var(--label-size)', color: 'var(--ink-2)', marginTop: 8 }}>
                 未检测到常用本地代理端口（已扫描 7890 / 7897 / 10808 / 1087 / 6152 等）。
               </div>
             )}
@@ -445,7 +445,7 @@ export function SettingsView({
           <div style={{ borderTop: '1px solid var(--line)', paddingTop: 14 }}>
             <div className="kv">
               <span>当前数据目录</span>
-              <span className="mono" style={{ fontSize: '0.74rem' }}>{isolatedDir}</span>
+              <span className="mono" style={{ fontSize: 'var(--label-size)' }}>{isolatedDir}</span>
             </div>
             <div className="kv">
               <span>SQLite 体积</span>

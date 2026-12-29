@@ -1,9 +1,10 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { api } from '../api/client';
 import type { Channel, ModelTestResult, Proto, ProtocolProbeResult } from '../types';
 import { PROTO_INFO } from '../types';
 import { normEndpointPreview, parseSmartText, tryDecodeBase64Key } from '../utils/smartPaste';
 import { BrandIcon, BUILTIN_BRANDS, inferModelBrand } from './Icons';
+import { ModalMask } from './ModalMask';
 
 const BRAND_LABELS = new Map(BUILTIN_BRANDS);
 
@@ -34,9 +35,14 @@ export function SupplierModal({ editing, onClose, onSaved, notify }: SupplierMod
   const [chatPath, setChatPath] = useState(editing?.chatPath || '');
 
   const [smartText, setSmartText] = useState('');
+  const [pasteSummary, setPasteSummary] = useState('');
+  const pasteRef = useRef<HTMLTextAreaElement>(null);
   const [parsedBadges, setParsedBadges] = useState<string[] | null>(null);
   const [parseWarn, setParseWarn] = useState('');
 
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickedBrand, setPickedBrand] = useState(editing && BRAND_LABELS.has(editing.brand) ? editing.brand : '');
+  const pickerRef = useRef<HTMLButtonElement>(null);
   const [advOpen, setAdvOpen] = useState(false);
   const [epOpen, setEpOpen] = useState(false);
 
@@ -66,6 +72,8 @@ export function SupplierModal({ editing, onClose, onSaved, notify }: SupplierMod
       'relay'
     );
   }, [modelsText, trialModel, baseUrl, name, proto]);
+  const brand = pickedBrand || inferredBrand;
+  const brandLabel = BRAND_LABELS.get(brand) || brand;
 
   const parseHeaders = (): Record<string, string> => {
     if (!headersText.trim()) return {};
@@ -79,29 +87,25 @@ export function SupplierModal({ editing, onClose, onSaved, notify }: SupplierMod
   };
 
   const applySmartParse = (raw: string) => {
-    setSmartText(raw);
-    if (!raw.trim()) {
-      setParsedBadges(null);
-      setParseWarn('');
-      return;
-    }
     const parsed = parseSmartText(raw);
+    setSmartText(parsed?.apiKey ? '' : raw);
+    setPasteSummary('');
     if (!parsed) {
       setParsedBadges(null);
-      setParseWarn('未识别出有效的 Base URL 或 API 密钥');
+      setParseWarn(raw.trim() ? '未识别出有效的 Base URL 或 API 密钥' : '');
       return;
     }
     setParseWarn('');
     const badges: string[] = [];
     if (parsed.baseUrl) {
       setBaseUrl(parsed.baseUrl);
-      badges.push(`URL: ${parsed.baseUrl}`);
+      if (!parsed.apiKey) badges.push('已提取 URL');
     }
     if (parsed.apiKey) {
       setApiKey(parsed.apiKey);
-      badges.push(
-        `密钥${parsed.base64Decoded ? ' (Base64已解码)' : ''}: ${parsed.apiKey.slice(0, 10)}…${parsed.apiKey.slice(-4)}`
-      );
+      setShowKey(false);
+      setPasteSummary(parsed.baseUrl ? '已提取 URL 与密钥，原文已自动隐藏' : '已提取密钥，原文已自动隐藏');
+      if (parsed.base64Decoded) badges.push('Base64 已解码');
     }
     if (parsed.proto) {
       setProto(parsed.proto);
@@ -113,12 +117,20 @@ export function SupplierModal({ editing, onClose, onSaved, notify }: SupplierMod
     setParsedBadges(badges);
   };
 
+  const handleSmartPaste = (event: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    const pasted = event.clipboardData.getData('text/plain');
+    if (!pasted) return;
+    event.preventDefault();
+    const { value, selectionStart, selectionEnd } = event.currentTarget;
+    applySmartParse(value.slice(0, selectionStart) + pasted + value.slice(selectionEnd));
+  };
+
   const handleFieldSmartPaste = (e: React.ClipboardEvent<HTMLInputElement>) => {
     const pasted = e.clipboardData?.getData('text') || '';
     if (!pasted) return;
     if (
       pasted.includes('\n') ||
-      (/https?:\/\//i.test(pasted) && /(sk-|AIza|cr_|gsk_|xai-)/i.test(pasted)) ||
+      (/https?:\/\//i.test(pasted) && parseSmartText(pasted)?.apiKey) ||
       Boolean(tryDecodeBase64Key(pasted.trim()))
     ) {
       e.preventDefault();
@@ -275,7 +287,7 @@ export function SupplierModal({ editing, onClose, onSaved, notify }: SupplierMod
       .filter(Boolean);
     const payload: Partial<Channel> = {
       name: name.trim(),
-      brand: inferredBrand,
+      brand,
       customIcon: '',
       proto,
       baseUrl: baseUrl.trim(),
@@ -306,7 +318,7 @@ export function SupplierModal({ editing, onClose, onSaved, notify }: SupplierMod
   );
 
   return (
-    <div className="modal-mask" onClick={(e) => e.target === e.currentTarget && onClose()}>
+    <ModalMask label={editing ? '编辑供应商' : '添加供应商'} onClose={onClose}>
       <div className="supplier-modal">
         <div className="sup-topbar">
           <div className="sup-crumb">
@@ -317,10 +329,10 @@ export function SupplierModal({ editing, onClose, onSaved, notify }: SupplierMod
               <span>添加供应商</span>
             </button>
             <span style={{ color: 'var(--ink-4)' }}>/</span>
-            <BrandIcon brand={inferredBrand} size={16} />
+            <BrandIcon brand={brand} size={16} />
             <strong>{editing ? `编辑 · ${editing.name}` : '自定义供应商'}</strong>
           </div>
-          <button className="btn-icon" onClick={onClose} data-tip="关闭 (Esc)">
+          <button className="btn-icon" onClick={onClose} aria-label="关闭供应商设置" data-tip="关闭 (Esc)">
             ✕
           </button>
         </div>
@@ -335,29 +347,52 @@ export function SupplierModal({ editing, onClose, onSaved, notify }: SupplierMod
               </svg>
               智能文本 / 剪贴板解析（自动分离 URL · 密钥 · 协议 · Base64 解码）
             </span>
-            <button
-              type="button"
-              className="btn-line"
-              style={{ height: 26, fontSize: '0.75rem' }}
-              onClick={handleReadClipboard}
-              data-tip="直接读取系统剪贴板文本并自动拆分填入"
-            >
-              读取剪贴板
-            </button>
+            <div className="inline-bar">
+              {smartText.trim() && (
+                <button type="button" className="btn-quiet" onClick={() => applySmartParse(smartText)}>
+                  解析文本
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn-line"
+                style={{ height: 26, fontSize: '0.75rem' }}
+                onClick={handleReadClipboard}
+                data-tip="直接读取系统剪贴板文本并自动拆分填入"
+              >
+                读取剪贴板
+              </button>
+            </div>
           </div>
           <textarea
+            ref={pasteRef}
+            hidden={!!pasteSummary}
             className="smart-textarea"
+            spellCheck={false}
+            autoComplete="off"
             value={smartText}
-            onChange={(e) => applySmartParse(e.target.value)}
+            onPaste={handleSmartPaste}
+            onChange={(event) => {
+              setSmartText(event.target.value);
+              setParsedBadges(null);
+              setParseWarn('');
+            }}
             placeholder="粘贴一大段论坛分享、.env、curl、JSON 或 Base64 编码密钥…"
           />
           {parsedBadges && (
-            <div className="parsed-pills">
+            <div className="parsed-pills" role="status">
+              {pasteSummary && <span className="p-badge ok">✓ {pasteSummary}</span>}
               {parsedBadges.map((b, i) => (
                 <span key={i} className="p-badge ok">
                   ✓ {b}
                 </span>
               ))}
+              {pasteSummary && (
+                <button type="button" className="btn-quiet" onClick={() => {
+                  applySmartParse('');
+                  requestAnimationFrame(() => pasteRef.current?.focus());
+                }}>重新粘贴</button>
+              )}
             </div>
           )}
           {parseWarn && (
@@ -379,14 +414,38 @@ export function SupplierModal({ editing, onClose, onSaved, notify }: SupplierMod
                   placeholder="例如 My GPT Relay"
                   style={{ flex: 1, minWidth: 180 }}
                 />
-                <span
+                <button
+                  ref={pickerRef}
+                  type="button"
                   className="sup-brand-badge"
-                  data-tip="根据模型与地址自动匹配官方品牌图标"
+                  aria-label={`选择品牌图标，当前：${brandLabel}`}
+                  aria-expanded={pickerOpen}
+                  aria-controls={pickerOpen ? 'brand-picker' : undefined}
+                  data-tip={pickerOpen ? '收起图标选择器' : '点击更换品牌图标'}
+                  onClick={() => setPickerOpen((open) => !open)}
                 >
-                  <BrandIcon brand={inferredBrand} size={14} />
-                  <span>{BRAND_LABELS.get(inferredBrand) || inferredBrand}</span>
-                </span>
+                  <BrandIcon brand={brand} size={16} />
+                  <span>{brandLabel}</span>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                    <path d="m6 9 6 6 6-6" />
+                  </svg>
+                </button>
               </div>
+              {pickerOpen && (
+                <div id="brand-picker" className="icon-tray" role="group" aria-label="内置品牌图标">
+                  {[['', '自动匹配'], ...BUILTIN_BRANDS].map(([value, label]) => (
+                    <button key={value} type="button" aria-pressed={pickedBrand === value}
+                      className={`icon-opt ${pickedBrand === value ? 'active' : ''}`}
+                      onClick={() => {
+                        setPickedBrand(value);
+                        setPickerOpen(false);
+                        pickerRef.current?.focus();
+                      }}>
+                      <BrandIcon brand={value || inferredBrand} size={16} />{label}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 
@@ -662,6 +721,6 @@ export function SupplierModal({ editing, onClose, onSaved, notify }: SupplierMod
           </button>
         </div>
       </div>
-    </div>
+    </ModalMask>
   );
 }

@@ -69,7 +69,7 @@ export function CompareView({ channels, records, onOpenReport, onBatchRetest }: 
           const on = selectedIds.includes(c.id);
           return (
             <button key={c.id} className={`ch-chip ${on ? 'active' : ''}`} onClick={() => toggle(c.id)}>
-              <BrandIcon model={c.models[0] || c.name} brand={c.brand} size={15} />
+              <BrandIcon brand={c.brand || c.models[0] || c.name} size={15} />
               <span className="truncate" title={c.name}>{c.name}</span>
             </button>
           );
@@ -224,8 +224,9 @@ export function CompareView({ channels, records, onOpenReport, onBatchRetest }: 
                   <div className="mat">
                     {galMode === '2d' ? (
                       r.pelican2dSvg ? (
-                        <div
+                        <button
                           className="mat-svg-wrap"
+                          aria-label={`放大 ${r.channelName} 的 2D 绘图`}
                           style={{ cursor: 'zoom-in' }}
                           onClick={() => setLb({ rec: r, kind: '2d', mode: 'single' })}
                           dangerouslySetInnerHTML={{ __html: normalizeSvgForDisplay(r.pelican2dSvg) }}
