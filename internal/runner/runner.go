@@ -183,7 +183,11 @@ func (rn *Runner) execute(ctx context.Context, ar *activeRun, ch store.Channel, 
 	}
 
 	var drawSpec probe.DrawPromptSpec
+	drawTimeoutSec := probe.DefaultDrawTimeoutSec
 	if req.PelicanMode != "off" {
+		if settings, sErr := rn.store.GetSettings(); sErr == nil {
+			drawTimeoutSec = probe.ResolveDrawTimeoutSec(settings[probe.DrawTimeoutSettingKey])
+		}
 		if strings.TrimSpace(req.DrawPromptTitle) != "" {
 			drawSpec = probe.BuildDrawPrompts(req.DrawPromptMode, req.DrawPromptTitle)
 		} else {
@@ -315,7 +319,7 @@ func (rn *Runner) execute(ctx context.Context, ar *activeRun, ch store.Channel, 
 				return
 			}
 			ar.broadcast(Event{Type: "pelican", RunID: ar.id, Payload: map[string]any{"kind": "2d", "state": "running", "ok": false, "title": drawSpec.Title}})
-			svg, dur, nodes, err := probe.RunPelican2D(ctx, rn.client, pCfg, req.Model, req.Effort, drawSpec.Prompt2D)
+			svg, dur, nodes, err := probe.RunPelican2D(ctx, rn.client, pCfg, req.Model, req.Effort, drawTimeoutSec, drawSpec.Prompt2D)
 			if err != nil && !isNoRetryErr(err) && ctx.Err() == nil {
 				log.Printf("draw 2d attempt 1 failed (%s): %v — retrying once", req.Model, err)
 				rn.logger.Warn("draw", fmt.Sprintf("2D 绘图首轮失败 (%s)，准备重试", drawSpec.Title), map[string]any{"error": err.Error(), "model": req.Model})
@@ -324,7 +328,7 @@ func (rn *Runner) execute(ctx context.Context, ar *activeRun, ch store.Channel, 
 				case <-ctx.Done():
 					return
 				}
-				svg2, dur2, nodes2, err2 := probe.RunPelican2D(ctx, rn.client, pCfg, req.Model, req.Effort, drawSpec.Prompt2D)
+				svg2, dur2, nodes2, err2 := probe.RunPelican2D(ctx, rn.client, pCfg, req.Model, req.Effort, drawTimeoutSec, drawSpec.Prompt2D)
 				dur += dur2
 				if err2 == nil {
 					svg, nodes, err = svg2, nodes2, nil
@@ -389,7 +393,7 @@ func (rn *Runner) execute(ctx context.Context, ar *activeRun, ch store.Channel, 
 				return
 			}
 			ar.broadcast(Event{Type: "pelican", RunID: ar.id, Payload: map[string]any{"kind": "3d", "state": "running", "ok": false, "title": drawSpec.Title}})
-			html, dur, err := probe.RunPelican3D(ctx, rn.client, pCfg, req.Model, req.Effort, drawSpec.Prompt3D)
+			html, dur, err := probe.RunPelican3D(ctx, rn.client, pCfg, req.Model, req.Effort, drawTimeoutSec, drawSpec.Prompt3D)
 			if err != nil && !isNoRetryErr(err) && ctx.Err() == nil {
 				log.Printf("draw 3d attempt 1 failed (%s): %v — retrying once", req.Model, err)
 				rn.logger.Warn("draw", fmt.Sprintf("3D 绘图首轮失败 (%s)，准备重试", drawSpec.Title), map[string]any{"error": err.Error(), "model": req.Model})
@@ -398,7 +402,7 @@ func (rn *Runner) execute(ctx context.Context, ar *activeRun, ch store.Channel, 
 				case <-ctx.Done():
 					return
 				}
-				html2, dur2, err2 := probe.RunPelican3D(ctx, rn.client, pCfg, req.Model, req.Effort, drawSpec.Prompt3D)
+				html2, dur2, err2 := probe.RunPelican3D(ctx, rn.client, pCfg, req.Model, req.Effort, drawTimeoutSec, drawSpec.Prompt3D)
 				dur += dur2
 				if err2 == nil {
 					html, err = html2, nil

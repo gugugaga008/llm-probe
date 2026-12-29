@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"modellens/internal/provider"
 )
 
 func TestExtractAndSanitizeSVG(t *testing.T) {
@@ -147,5 +149,66 @@ func TestDrawPoolAndRootSVGNormalization(t *testing.T) {
 	}
 	if !strings.Contains(open2, `preserveAspectRatio="xMidYMid meet"`) {
 		t.Fatalf("expected preserveAspectRatio set, got %s", open2)
+	}
+}
+
+func TestDrawTimeoutResolutionAndValidation(t *testing.T) {
+	resolveCases := []struct {
+		raw  string
+		want int
+	}{
+		{"", DefaultDrawTimeoutSec},
+		{"   ", DefaultDrawTimeoutSec},
+		{"abc", DefaultDrawTimeoutSec},
+		{"0", DefaultDrawTimeoutSec},
+		{"-120", DefaultDrawTimeoutSec},
+		{"15", MinDrawTimeoutSec},
+		{"59", MinDrawTimeoutSec},
+		{"60", 60},
+		{" 600 ", 600},
+		{"1800", 1800},
+		{"3600", 3600},
+		{"3601", MaxDrawTimeoutSec},
+		{"99999", MaxDrawTimeoutSec},
+	}
+	for _, tc := range resolveCases {
+		if got := ResolveDrawTimeoutSec(tc.raw); got != tc.want {
+			t.Fatalf("ResolveDrawTimeoutSec(%q) = %d, want %d", tc.raw, got, tc.want)
+		}
+	}
+
+	validCases := map[string]int{
+		"60":    60,
+		"300":   300,
+		" 600 ": 600,
+		"3600":  3600,
+	}
+	for raw, want := range validCases {
+		got, err := ValidateDrawTimeoutSec(raw)
+		if err != nil || got != want {
+			t.Fatalf("ValidateDrawTimeoutSec(%q) = (%d, %v), want (%d, nil)", raw, got, err, want)
+		}
+	}
+
+	invalidCases := []string{"", " ", "abc", "12.5", "0", "-60", "59", "3601"}
+	for _, raw := range invalidCases {
+		if _, err := ValidateDrawTimeoutSec(raw); err == nil {
+			t.Fatalf("ValidateDrawTimeoutSec(%q) expected error, got nil", raw)
+		}
+	}
+
+	// Verify resolvePelicanConfig overrides smaller channel default timeout and preserves Duration via cfg.Timeout().
+	baseCfg := provider.ChannelConfig{TimeoutSec: 60}
+	pDefault := resolvePelicanConfig(baseCfg, 0)
+	if pDefault.TimeoutSec != DefaultDrawTimeoutSec || pDefault.Timeout() != 600*time.Second {
+		t.Fatalf("expected default 600s timeout, got TimeoutSec=%d Timeout()=%v", pDefault.TimeoutSec, pDefault.Timeout())
+	}
+	pCustom := resolvePelicanConfig(baseCfg, 1800)
+	if pCustom.TimeoutSec != 1800 || pCustom.Timeout() != 1800*time.Second {
+		t.Fatalf("expected custom 1800s timeout, got TimeoutSec=%d Timeout()=%v", pCustom.TimeoutSec, pCustom.Timeout())
+	}
+	pClampedLow := resolvePelicanConfig(baseCfg, 10)
+	if pClampedLow.TimeoutSec != MinDrawTimeoutSec || pClampedLow.Timeout() != 60*time.Second {
+		t.Fatalf("expected clamped 60s timeout, got TimeoutSec=%d Timeout()=%v", pClampedLow.TimeoutSec, pClampedLow.Timeout())
 	}
 }

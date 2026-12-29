@@ -19,6 +19,11 @@ const (
 	DrawModeRandom  = "random"
 	DrawModePelican = "pelican"
 
+	DrawTimeoutSettingKey = "draw_timeout_sec"
+	DefaultDrawTimeoutSec = 600
+	MinDrawTimeoutSec     = 60
+	MaxDrawTimeoutSec     = 3600
+
 	classicPelicanTitle    = "鹈鹕骑自行车"
 	pelican2DPrompt        = "Generate a clean, well-proportioned SVG of a pelican riding a bicycle. Include two spoked wheels, frame, handlebars, pedals, pelican body, wings, curved neck, head, eye, and iconic beak pouch. Output ONLY valid <svg>...</svg> code with no markdown explanation."
 	pelican3DPrompt        = "Create a single self-contained HTML file containing an interactive 3D scene (pure HTML5 Canvas 3D projection or inline CSS/Canvas — no external CDN URLs required) of a pelican riding a bicycle that smoothly rotates and allows mouse drag to orbit 360 degrees. Output ONLY the complete HTML code."
@@ -301,11 +306,58 @@ type PelicanResult struct {
 	Time3D  float64 `json:"pelican3dTime"`
 }
 
-func RunPelican2D(ctx context.Context, client *provider.Client, cfg provider.ChannelConfig, model, effort string, customPrompt ...string) (string, float64, int, error) {
-	pCfg := cfg
-	if pCfg.TimeoutSec < 300 {
-		pCfg.TimeoutSec = 300
+// ResolveDrawTimeoutSec parses a stored drawing timeout (seconds), defaulting to
+// DefaultDrawTimeoutSec (600s / 10m) when unset or invalid, and clamping to [60, 3600].
+func ResolveDrawTimeoutSec(raw string) int {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return DefaultDrawTimeoutSec
 	}
+	v, err := strconv.Atoi(s)
+	if err != nil || v <= 0 {
+		return DefaultDrawTimeoutSec
+	}
+	if v < MinDrawTimeoutSec {
+		return MinDrawTimeoutSec
+	}
+	if v > MaxDrawTimeoutSec {
+		return MaxDrawTimeoutSec
+	}
+	return v
+}
+
+// ValidateDrawTimeoutSec strictly validates user-supplied drawing timeout values (in seconds).
+func ValidateDrawTimeoutSec(raw string) (int, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return 0, errors.New("绘图超时时间不能为空")
+	}
+	v, err := strconv.Atoi(s)
+	if err != nil {
+		return 0, errors.New("绘图超时时间必须为整数（单位：秒）")
+	}
+	if v < MinDrawTimeoutSec || v > MaxDrawTimeoutSec {
+		return 0, fmt.Errorf("绘图超时时间需在 %d~%d 秒（%d~%d 分钟）之间", MinDrawTimeoutSec, MaxDrawTimeoutSec, MinDrawTimeoutSec/60, MaxDrawTimeoutSec/60)
+	}
+	return v, nil
+}
+
+func resolvePelicanConfig(cfg provider.ChannelConfig, timeoutSec int) provider.ChannelConfig {
+	pCfg := cfg
+	if timeoutSec <= 0 {
+		timeoutSec = DefaultDrawTimeoutSec
+	} else if timeoutSec < MinDrawTimeoutSec {
+		timeoutSec = MinDrawTimeoutSec
+	} else if timeoutSec > MaxDrawTimeoutSec {
+		timeoutSec = MaxDrawTimeoutSec
+	}
+	// Drawing requests always use the resolved drawing timeout even when the channel default is smaller (e.g., 60s).
+	pCfg.TimeoutSec = timeoutSec
+	return pCfg
+}
+
+func RunPelican2D(ctx context.Context, client *provider.Client, cfg provider.ChannelConfig, model, effort string, timeoutSec int, customPrompt ...string) (string, float64, int, error) {
+	pCfg := resolvePelicanConfig(cfg, timeoutSec)
 	maxTokens := 0
 	if pCfg.Proto == provider.ProtoAnthropic {
 		maxTokens = 16384
@@ -341,11 +393,8 @@ func RunPelican2D(ctx context.Context, client *provider.Client, cfg provider.Cha
 	return svg, dur, nodes, nil
 }
 
-func RunPelican3D(ctx context.Context, client *provider.Client, cfg provider.ChannelConfig, model, effort string, customPrompt ...string) (string, float64, error) {
-	pCfg := cfg
-	if pCfg.TimeoutSec < 300 {
-		pCfg.TimeoutSec = 300
-	}
+func RunPelican3D(ctx context.Context, client *provider.Client, cfg provider.ChannelConfig, model, effort string, timeoutSec int, customPrompt ...string) (string, float64, error) {
+	pCfg := resolvePelicanConfig(cfg, timeoutSec)
 	maxTokens := 0
 	if pCfg.Proto == provider.ProtoAnthropic {
 		maxTokens = 16384

@@ -441,16 +441,21 @@ func (s *Server) handleRetryPelican(w http.ResponseWriter, r *http.Request) {
 		drawSpec = probe.BuildDrawPrompts(pm, rec.DrawPromptTitle)
 	}
 
+	drawTimeoutSec := probe.DefaultDrawTimeoutSec
+	if settings, sErr := s.store.GetSettings(); sErr == nil {
+		drawTimeoutSec = probe.ResolveDrawTimeoutSec(settings[probe.DrawTimeoutSettingKey])
+	}
+
 	var updated *store.Record
 	if kind == "2d" {
-		svg, dur, nodes, pErr := probe.RunPelican2D(r.Context(), s.client, pCfg, rec.DeclaredModel, effort, drawSpec.Prompt2D)
+		svg, dur, nodes, pErr := probe.RunPelican2D(r.Context(), s.client, pCfg, rec.DeclaredModel, effort, drawTimeoutSec, drawSpec.Prompt2D)
 		errMsg := ""
 		if pErr != nil {
 			errMsg = pErr.Error()
 		}
 		updated, err = s.store.UpdateRecordPelican(id, "2d", svg, dur, nodes, errMsg)
 	} else {
-		html, dur, pErr := probe.RunPelican3D(r.Context(), s.client, pCfg, rec.DeclaredModel, effort, drawSpec.Prompt3D)
+		html, dur, pErr := probe.RunPelican3D(r.Context(), s.client, pCfg, rec.DeclaredModel, effort, drawTimeoutSec, drawSpec.Prompt3D)
 		errMsg := ""
 		if pErr != nil {
 			errMsg = pErr.Error()
@@ -487,6 +492,7 @@ func (s *Server) handleGetSettings(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
+	settings[probe.DrawTimeoutSettingKey] = strconv.Itoa(probe.ResolveDrawTimeoutSec(settings[probe.DrawTimeoutSettingKey]))
 	writeJSON(w, http.StatusOK, map[string]any{
 		"settings":    settings,
 		"stats":       s.store.Stats(),
@@ -507,6 +513,14 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
+	}
+	if rawTimeout, ok := kv[probe.DrawTimeoutSettingKey]; ok {
+		sec, err := probe.ValidateDrawTimeoutSec(rawTimeout)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		kv[probe.DrawTimeoutSettingKey] = strconv.Itoa(sec)
 	}
 	if err := s.store.PutSettings(kv); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})

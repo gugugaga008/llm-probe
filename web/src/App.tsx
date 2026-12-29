@@ -136,6 +136,7 @@ export function App() {
   const [scale, setScale] = useState<ScaleMode>('100');
   const [backupDir, setBackupDir] = useState('');
   const [isolatedDir, setIsolatedDir] = useState('');
+  const [drawTimeoutSec, setDrawTimeoutSec] = useState<number>(600);
   const [stats, setStats] = useState<DBStats>(DEFAULT_STATS);
   const [library, setLibrary] = useState<LibraryInfo>(DEFAULT_LIB);
   const [proxy, setProxy] = useState<ProxyConfig>(DEFAULT_PROXY);
@@ -205,6 +206,10 @@ export function App() {
       setLibrary(res.library);
       if (res.proxy) setProxy(res.proxy);
       if (res.settings.backup_dir) setBackupDir(res.settings.backup_dir);
+      const parsedDrawTimeout = Number.parseInt(res.settings?.draw_timeout_sec || '', 10);
+      if (Number.isFinite(parsedDrawTimeout) && parsedDrawTimeout >= 60 && parsedDrawTimeout <= 3600) {
+        setDrawTimeoutSec(parsedDrawTimeout);
+      }
       return res;
     } catch {
       return null;
@@ -239,6 +244,12 @@ export function App() {
         if (s.density === 'compact' || s.density === 'comfortable' || s.density === 'spacious') setDensity(s.density);
         if (s.scale === '90' || s.scale === '100' || s.scale === '110') setScale(s.scale);
         if (s.backup_dir) setBackupDir(s.backup_dir);
+        const parsedDrawTimeout = Number.parseInt(s.draw_timeout_sec || '', 10);
+        if (Number.isFinite(parsedDrawTimeout) && parsedDrawTimeout >= 60 && parsedDrawTimeout <= 3600) {
+          setDrawTimeoutSec(parsedDrawTimeout);
+        } else {
+          setDrawTimeoutSec(600);
+        }
         setIsolatedDir(setRes.isolatedDir);
         setStats(setRes.stats);
         setLibrary(setRes.library);
@@ -371,6 +382,22 @@ export function App() {
       }
     } catch (err) {
       notify(`保存代理设置失败：${(err as Error).message}`, 'warn');
+    }
+  };
+
+  const handleDrawTimeoutSave = async (sec: number) => {
+    const clamped = Math.min(3600, Math.max(60, Math.round(sec)));
+    try {
+      const res = await api.putSettings({ draw_timeout_sec: String(clamped) });
+      const saved = Number.parseInt(res.settings?.draw_timeout_sec || '', 10) || clamped;
+      setDrawTimeoutSec(saved);
+      setStats(res.stats);
+      setLibrary(res.library);
+      if (res.proxy) setProxy(res.proxy);
+      const mins = Math.round((saved / 60) * 10) / 10;
+      notify(`绘图超时时间已保存为 ${mins} 分钟（${saved}s）`, 'ok');
+    } catch (err) {
+      notify(`保存绘图超时失败：${(err as Error).message}`, 'warn');
     }
   };
 
@@ -880,6 +907,7 @@ export function App() {
                 scale={scale}
                 backupDir={backupDir}
                 isolatedDir={isolatedDir}
+                drawTimeoutSec={drawTimeoutSec}
                 stats={stats}
                 library={library}
                 proxy={proxy}
@@ -891,6 +919,7 @@ export function App() {
                   setBackupDir(d);
                   void persistSetting({ backup_dir: d });
                 }}
+                onDrawTimeoutSave={handleDrawTimeoutSave}
                 onLibraryUpdate={(lib) => {
                   setLibrary(lib);
                   void api.listRefModels().then(setRefModels).catch(() => {});

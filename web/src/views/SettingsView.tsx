@@ -9,6 +9,7 @@ interface SettingsViewProps {
   scale: ScaleMode;
   backupDir: string;
   isolatedDir: string;
+  drawTimeoutSec: number;
   stats: DBStats;
   library: LibraryInfo;
   proxy: ProxyConfig;
@@ -17,6 +18,7 @@ interface SettingsViewProps {
   onDensity: (d: DensityMode) => void;
   onScale: (s: ScaleMode) => void;
   onBackupDirChange: (d: string) => void;
+  onDrawTimeoutSave: (sec: number) => Promise<void>;
   onLibraryUpdate: (lib: LibraryInfo) => void;
   onProxySave: (mode: 'auto' | 'on' | 'off', url: string) => Promise<void>;
   onProxyUpdate: (p: ProxyConfig) => void;
@@ -40,6 +42,7 @@ export function SettingsView({
   scale,
   backupDir,
   isolatedDir,
+  drawTimeoutSec,
   stats,
   library,
   proxy,
@@ -48,6 +51,7 @@ export function SettingsView({
   onDensity,
   onScale,
   onBackupDirChange,
+  onDrawTimeoutSave,
   onLibraryUpdate,
   onProxySave,
   onProxyUpdate,
@@ -56,12 +60,44 @@ export function SettingsView({
   const [syncing, setSyncing] = useState(false);
   const [backingUp, setBackingUp] = useState(false);
   const [scanningProxy, setScanningProxy] = useState(false);
+  const [savingDrawTimeout, setSavingDrawTimeout] = useState(false);
   const [proxyUrlInput, setProxyUrlInput] = useState(proxy.url || '');
+  const effectiveDrawSec = drawTimeoutSec >= 60 && drawTimeoutSec <= 3600 ? drawTimeoutSec : 600;
+  const effectiveDrawMin = Math.round((effectiveDrawSec / 60) * 10) / 10;
+  const [drawMinutesInput, setDrawMinutesInput] = useState(String(Math.max(1, Math.round(effectiveDrawSec / 60))));
   const dirCheck = validateDirLocal(backupDir || isolatedDir);
 
   useEffect(() => {
     setProxyUrlInput(proxy.url || '');
   }, [proxy.url]);
+
+  useEffect(() => {
+    setDrawMinutesInput(String(Math.max(1, Math.round(effectiveDrawSec / 60))));
+  }, [effectiveDrawSec]);
+
+  const parsedCustomMin = Number(drawMinutesInput.trim());
+  const isCustomMinValid =
+    drawMinutesInput.trim() !== '' &&
+    Number.isInteger(parsedCustomMin) &&
+    parsedCustomMin >= 1 &&
+    parsedCustomMin <= 60;
+
+  const handleSaveDrawTimeout = async (sec: number) => {
+    setSavingDrawTimeout(true);
+    try {
+      await onDrawTimeoutSave(sec);
+    } finally {
+      setSavingDrawTimeout(false);
+    }
+  };
+
+  const handleApplyCustomDrawMinutes = async () => {
+    if (!isCustomMinValid) {
+      notify('请输入 1~60 之间的整数分钟', 'warn');
+      return;
+    }
+    await handleSaveDrawTimeout(parsedCustomMin * 60);
+  };
 
   const handleScanProxy = async () => {
     setScanningProxy(true);
@@ -200,6 +236,72 @@ export function SettingsView({
                   </button>
                 ))}
               </div>
+            </div>
+          </div>
+
+          <div style={{ borderTop: '1px solid var(--line)', paddingTop: 22 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, gap: 10 }}>
+              <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--ink-2)' }}>绘图超时时间</span>
+              <span className="mono" style={{ fontSize: '0.76rem', fontWeight: 600, color: 'var(--ink-2)' }}>
+                当前 {effectiveDrawMin} 分钟（{effectiveDrawSec}s）
+              </span>
+            </div>
+
+            <div className="seg" style={{ width: '100%', marginBottom: 10 }}>
+              {[5, 10, 15, 30].map((m) => (
+                <button
+                  key={m}
+                  className={`seg-b ${effectiveDrawSec === m * 60 ? 'active' : ''}`}
+                  style={{ flex: 1 }}
+                  disabled={savingDrawTimeout}
+                  onClick={() => {
+                    setDrawMinutesInput(String(m));
+                    void handleSaveDrawTimeout(m * 60);
+                  }}
+                  data-tip={`将 2D/3D 绘图请求超时设为 ${m} 分钟（${m * 60} 秒）`}
+                >
+                  {m} 分钟
+                </button>
+              ))}
+            </div>
+
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <input
+                type="number"
+                min={1}
+                max={60}
+                step={1}
+                className={`input mono ${isCustomMinValid ? '' : 'error'}`}
+                style={{ width: 120, fontSize: '0.82rem' }}
+                value={drawMinutesInput}
+                onChange={(e) => setDrawMinutesInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    void handleApplyCustomDrawMinutes();
+                  }
+                }}
+                aria-label="自定义绘图超时时间（分钟）"
+                data-tip="输入 1~60 分钟的整数，例如 10"
+              />
+              <span style={{ fontSize: '0.8rem', color: 'var(--ink-3)', whiteSpace: 'nowrap' }}>
+                分钟{isCustomMinValid ? `（${parsedCustomMin * 60}s）` : ''}
+              </span>
+              <button
+                className="btn-line"
+                style={{ height: 34, padding: '0 14px', fontSize: '0.78rem', marginLeft: 'auto' }}
+                disabled={savingDrawTimeout || !isCustomMinValid}
+                onClick={() => void handleApplyCustomDrawMinutes()}
+                data-tip="保存自定义绘图超时时间"
+              >
+                {savingDrawTimeout ? '保存中…' : '保存'}
+              </button>
+            </div>
+
+            <div style={{ fontSize: '0.75rem', marginTop: 8, color: isCustomMinValid ? 'var(--ink-3)' : 'var(--bad)' }}>
+              {isCustomMinValid
+                ? '同时适用于 2D SVG 与 3D HTML 绘图生成及重试（默认 10 分钟，高思考模型绘制复杂画面时可适当调大）。'
+                : '请输入 1~60 之间的整数分钟。'}
             </div>
           </div>
         </div>
