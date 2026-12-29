@@ -4,6 +4,16 @@
 
 **ModelLens** is a single-binary, local-first web tool for auditing and benchmarking LLM API providers and relay channels. It brings together **streaming speed benchmarking & fake-streaming detection**, **model authenticity fingerprinting powered by Dubias**, and **2D animated SVG / 3D interactive Canvas drawing evaluations** — while keeping all API keys and audit records strictly isolated on your local machine.
 
+## Screenshots
+
+| Home | Audit report |
+| :---: | :---: |
+| ![Audit settings and relay rankings](docs/screenshots/home.png) | ![Latency, model fingerprints, and health checks](docs/screenshots/report.png) |
+| Choose a relay and model, then compare the latest run for each relay. | Review first-token latency, throughput, fingerprint matches, and drawing results. |
+| **Advanced tests** | **Schedules** |
+| ![Four optional tests and run history](docs/screenshots/advanced.png) | ![Entry point for creating a schedule](docs/screenshots/schedules.png) |
+| Check tokenization, long-context reasoning, instruction following, and multi-turn edits. | Schedule recurring checks to track changes in latency and model matches. |
+
 ---
 
 ## Key Features

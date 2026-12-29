@@ -757,6 +757,7 @@ export function HomeView({
               let valText = '';
               let valCls = '';
               let subText = '';
+              const fpText = r.fpStatus === 'warn' ? '待校准' : r.fpStatus === 'skipped' ? '未测' : `${auth.toFixed(1)}%`;
 
               if (rankDim === 'composite') {
                 const t = comp >= 80 ? 'fast' : comp >= 55 ? 'mid' : 'slow';
@@ -764,12 +765,13 @@ export function HomeView({
                 barCol = tierBarCol(t);
                 valText = `${comp} 分`;
                 valCls = tierTextCls(t);
-                subText = `${r.ttftText.toFixed(2)}s · ${formatTps(r)} · 保真 ${auth.toFixed(1)}%`;
+                const fidelity = r.fpStatus === 'warn' ? fpText : `保真 ${fpText}`;
+                subText = `${r.ttftText.toFixed(2)}s · ${formatTps(r)} · ${fidelity}`;
               } else if (rankDim === 'fp') {
                 const t = r.fpStatus === 'ok' ? 'fast' : r.fpStatus === 'bad' ? 'slow' : 'mid';
                 barPct = Math.max(4, Math.round(auth));
                 barCol = tierBarCol(t);
-                valText = r.fpStatus === 'skipped' ? '未测' : `${auth.toFixed(1)}%`;
+                valText = fpText;
                 valCls = tierTextCls(t);
                 subText = r.fpStatus === 'ok' && r.fpMatchModel ? `命中 ${r.fpMatchModel}` : verdictLabel(r);
               } else if (rankDim === 'ttft') {
@@ -803,12 +805,11 @@ export function HomeView({
                       brand={r.brand}
                       size={16}
                     />
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontWeight: 600, fontSize: '0.9rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        {r.channelName}
-                      </div>
-                      <div className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-3)' }}>
-                        {r.declaredModel} · {formatTimeShort(r.createdAt)}
+                    <div className="rank-identity">
+                      <div className="rank-name">{r.channelName}</div>
+                      <div className="rank-meta mono">
+                        <span title={r.declaredModel}>{r.declaredModel}</span>
+                        <time dateTime={r.createdAt}>· {formatTimeShort(r.createdAt)}</time>
                       </div>
                     </div>
                   </div>

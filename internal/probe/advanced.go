@@ -40,12 +40,22 @@ func newAdvanced(ctx context.Context, client *provider.Client, config provider.C
 	return &advancedProbe{AdvancedTestItem: store.AdvancedTestItem{Key: key, Name: AdvancedName(key)}, started: time.Now(), ctx: ctx, client: client, config: config, request: provider.ChatRequest{Model: model, Effort: effort, MaxTokens: 2048}}
 }
 
+func (test *advancedProbe) call(prompt string, history []provider.Exchange) (provider.CallResult, error) {
+	request := test.request
+	request.Prompt = prompt
+	return test.client.ChatTurn(test.ctx, test.config, request, provider.TurnOptions{History: history})
+}
+
 func (test *advancedProbe) ask(prompt string, history []provider.Exchange) (provider.CallResult, bool) {
-	test.request.Prompt = prompt
-	response, err := test.client.ChatTurn(test.ctx, test.config, test.request, provider.TurnOptions{History: history})
+	response, err := test.call(prompt, history)
+	test.record(response, err)
+	return response, err == nil
+}
+
+func (test *advancedProbe) record(response provider.CallResult, err error) {
 	test.InputTokens += response.Usage.InputTokens
 	test.OutputTokens += response.Usage.OutputTokens
-	if err != nil {
+	if err != nil && test.Status == "" {
 		test.Status, test.ScorePct = "bad", -1
 		test.Raw = logger.Redact(err.Error(), test.config.APIKey)
 		switch {
@@ -59,7 +69,6 @@ func (test *advancedProbe) ask(prompt string, history []provider.Exchange) (prov
 			test.Summary = "请求失败，无法评分。"
 		}
 	}
-	return response, err == nil
 }
 
 func (test *advancedProbe) check(label string, passed bool, detail string) {
@@ -128,28 +137,53 @@ func matchTokens(deltas [5]int) []tokenProfile {
 }
 
 func RunTokenizerFingerprint(ctx context.Context, client *provider.Client, config provider.ChannelConfig, model string) store.AdvancedTestItem {
+	ctx, cancel := context.WithTimeout(ctx, 180*time.Second)
+	defer cancel()
+	config.TimeoutSec = 45
 	test := newAdvanced(ctx, client, config, "tokenizer", model, "off")
-	test.request.MaxTokens = 1
-	counts := make([]int, 0, len(tokenTexts))
-	var overhead int
-	var deltas [5]int
-	for index, prompt := range tokenTexts {
-		response, ok := test.ask(prompt, nil)
-		if !ok {
-			return test.finish()
-		}
-		count := response.Usage.InputTokens
-		counts = append(counts, count)
-		if count <= 0 {
+	test.request.MaxTokens = 16
+	type measurement struct {
+		index    int
+		response provider.CallResult
+		err      error
+	}
+	results := make(chan measurement, 3)
+	measure := func(index int) {
+		response, err := test.call(tokenTexts[index], nil)
+		results <- measurement{index, response, err}
+	}
+
+	counts := make([]int, len(tokenTexts))
+	measure(0)
+	next, pending := 1, 1
+	for pending > 0 {
+		result := <-results
+		pending--
+		test.record(result.response, result.err)
+		counts[result.index] = result.response.Usage.InputTokens
+		if test.Status == "" && counts[result.index] <= 0 {
 			test.Status, test.Summary, test.Detail = "skipped", "接口未提供输入用量，无法比较。", "缺少输入词元数。"
-			test.Raw = asJSON(map[string]any{"texts": tokenTexts[:index+1], "counts": counts})
-			return test.finish()
 		}
-		if index == 0 {
-			overhead = count - 1
-		} else {
-			deltas[index-1] = count - overhead
+		if test.Status != "" {
+			cancel()
+			continue
 		}
+		for next < len(tokenTexts) && pending < cap(results) {
+			go measure(next)
+			next++
+			pending++
+		}
+	}
+	if test.Status != "" {
+		if test.Raw == "" {
+			test.Raw = asJSON(map[string]any{"texts": tokenTexts[:next], "counts": counts[:next]})
+		}
+		return test.finish()
+	}
+	overhead := counts[0] - 1
+	var deltas [5]int
+	for index, count := range counts[1:] {
+		deltas[index] = count - overhead
 	}
 	profiles := matchTokens(deltas)
 	best := profiles[0]

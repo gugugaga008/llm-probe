@@ -4,13 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"modellens/internal/logger"
@@ -257,6 +260,94 @@ func TestAdvancedProbesPassAcrossProtocols(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+type tokenizerTransport func(*http.Request) (*http.Response, error)
+
+func (transport tokenizerTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	defer request.Body.Close()
+	return transport(request)
+}
+
+func TestTokenizerFingerprintScheduling(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const latency = 20 * time.Second
+		started := time.Now()
+		var active atomic.Int32
+		mock := &advancedMock{}
+		client := provider.NewClient()
+		client.HTTP.Transport = tokenizerTransport(func(request *http.Request) (*http.Response, error) {
+			if concurrent := active.Add(1); concurrent > 3 {
+				t.Errorf("too many concurrent probes: %d", concurrent)
+			}
+			defer active.Add(-1)
+			var body map[string]any
+			if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
+				return nil, err
+			}
+			if body["max_tokens"] != float64(16) || body["reasoning_effort"] != "minimal" {
+				t.Errorf("unexpected tokenizer request: %v", body)
+			}
+			deadline, ok := request.Context().Deadline()
+			if !ok || time.Until(deadline) != 45*time.Second {
+				t.Errorf("unexpected probe timeout: %v", time.Until(deadline))
+			}
+			prompt := mock.prompt(body)
+			if (prompt == "a") != (time.Since(started) < latency) {
+				t.Errorf("unexpected prompt %q at %v", prompt, time.Since(started))
+			}
+			_, count := mock.reply(prompt)
+			time.Sleep(latency)
+			payload := fmt.Sprintf(`{"usage":{"prompt_tokens":%d,"completion_tokens":1}}`, count)
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(payload))}, nil
+		})
+		cfg := provider.ChannelConfig{Proto: provider.ProtoOpenAI, BaseURL: "https://example.test", TimeoutSec: 10}
+		result := RunTokenizerFingerprint(t.Context(), client, cfg, "test")
+		if elapsed := time.Since(started); elapsed != 3*latency {
+			t.Fatalf("expected baseline and two concurrent batches, took %v", elapsed)
+		}
+		if result.Status != "ok" || result.InputTokens != 189 || result.OutputTokens != len(tokenTexts) {
+			t.Fatalf("unexpected tokenizer result: %+v", result)
+		}
+	})
+}
+
+func TestTokenizerFingerprintFeatureFailure(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var calls atomic.Int32
+		client := provider.NewClient()
+		client.HTTP.Transport = tokenizerTransport(func(request *http.Request) (*http.Response, error) {
+			switch calls.Add(1) {
+			case 1:
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"usage":{"prompt_tokens":10}}`))}, nil
+			case 2:
+				time.Sleep(time.Second)
+				return &http.Response{StatusCode: http.StatusTooManyRequests, Body: http.NoBody}, nil
+			default:
+				<-request.Context().Done()
+				return nil, request.Context().Err()
+			}
+		})
+		cfg := provider.ChannelConfig{Proto: provider.ProtoOpenAI, BaseURL: "https://example.test"}
+		result := RunTokenizerFingerprint(t.Context(), client, cfg, "test")
+		if calls.Load() != 4 || result.LatencyMs != 1000 || result.Status != "bad" || !strings.Contains(result.Raw, "HTTP 429") {
+			t.Fatalf("expected prompt cancellation with original error, got %d calls and %+v", calls.Load(), result)
+		}
+	})
+}
+
+func TestTokenizerFingerprintStopsOnMissingBaselineUsage(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		calls.Add(1)
+		fmt.Fprint(writer, `{"choices":[{"message":{"content":"ok"}}]}`)
+	}))
+	defer server.Close()
+	cfg := provider.ChannelConfig{Proto: provider.ProtoOpenAI, BaseURL: server.URL}
+	result := RunTokenizerFingerprint(t.Context(), provider.NewClient(), cfg, "test")
+	if calls.Load() != 1 || result.Status != "skipped" {
+		t.Fatalf("expected only the baseline, got %d calls and %+v", calls.Load(), result)
 	}
 }
 
