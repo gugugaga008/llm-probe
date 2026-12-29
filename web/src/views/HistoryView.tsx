@@ -35,7 +35,7 @@ export function HistoryView({ records, onOpenReport, onClearAll }: HistoryViewPr
           暂无检测记录
         </div>
       ) : (
-        <div className="bench-wrap" style={{ marginTop: 6 }}>
+        <div className="bench-wrap history-table" role="region" aria-label="检测记录" tabIndex={0} style={{ marginTop: 6 }}>
           <table className="bench-table">
             <thead>
               <tr>
@@ -52,7 +52,7 @@ export function HistoryView({ records, onOpenReport, onClearAll }: HistoryViewPr
                 const auth = getAuthPct(r);
                 return (
                   <tr key={r.id} className="b-row" onClick={() => onOpenReport(r)}>
-                    <td className="mono">{formatTimeShort(r.createdAt)}</td>
+                    <td className="mono nowrap"><time dateTime={r.createdAt}>{formatTimeShort(r.createdAt)}</time></td>
                     <td>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
                         <BrandIcon

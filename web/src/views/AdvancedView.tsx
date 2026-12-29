@@ -166,6 +166,8 @@ export function AdvancedView({ channels, initialChannelId, initialModel, notify 
   const failedTests = items.filter((item) => resultStatus(item).status === 'bad').map((item) => item.key);
   const currentTest = TESTS.find((test) => liveItems[test.key] === 'running');
   const progress = items.length + (currentTest ? 1 : 0);
+  const latest = history[0];
+  const viewingPast = run && latest && run.id !== latest.id;
 
   return <div className="view-fade advanced-view">
     <div className="sec-bar advanced-heading"><div><div className="advanced-kicker">专项能力检查</div><h1 className="launch-h1">高级测试</h1><div className="launch-sub">按需选择一到四项专项测试，结果会保留在本地历史中。</div></div></div>
@@ -211,9 +213,13 @@ export function AdvancedView({ channels, initialChannelId, initialModel, notify 
       const { status, label } = typeof item === 'string' ? { status: item, label: statusLabel[item] } : resultStatus(item);
       return <span key={key} className={`advanced-live ${status}`}><i className="s-dot" />{TESTS.find((test) => test.key === key)?.name} · {label}</span>;
     })}</div>}
+    {viewingPast && <div className="history-notice">
+      <span>正在查看历史记录 · <time dateTime={run.createdAt}>{new Date(run.createdAt).toLocaleString()}</time></span>
+      <button className="btn-quiet" onClick={() => void openPast(latest.id)}>回到最新</button>
+    </div>}
     {items.length > 0 && <section className="advanced-results">
       <div className="board-head">
-        <div className="board-title"><strong>专项结果</strong><span>{run ? new Date(run.createdAt).toLocaleString() : '实时结果'}</span></div>
+        <div className="board-title"><strong>专项结果</strong>{!viewingPast && <span>{run ? <time dateTime={run.createdAt}>{new Date(run.createdAt).toLocaleString()}</time> : '实时结果'}</span>}</div>
         {failedTests.length > 0 && <button className="btn-line" disabled={running} onClick={() => void start(failedTests, run)}>重试失败项</button>}
       </div>
       <div className="check-board">{items.map((item) => {
@@ -244,7 +250,7 @@ export function AdvancedView({ channels, initialChannelId, initialModel, notify 
         const active = run?.id === item.id;
         return <div className={`cand-row advanced-history-row ${active ? 'active' : ''}`} key={item.id}>
           <button className="advanced-history-main" aria-current={active} disabled={running} onClick={() => void openPast(item.id)}>
-            <span className="advanced-target"><strong>{item.channelName}</strong><span className="tag-m">{item.model}</span></span>
+            <span className="advanced-target"><strong title={item.channelName}>{item.channelName}</strong><span className="tag-m" title={item.model}>{item.model}</span></span>
             <HistoryOutcome items={item.items} />
             <span className="advanced-config">{item.items.length} 项{item.selectedTests?.includes('multi_needle') && item.contextLen && ` · ${item.contextLen}`}</span>
             <time className="mono" dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString()}</time>

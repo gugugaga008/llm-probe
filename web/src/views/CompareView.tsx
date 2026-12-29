@@ -70,7 +70,7 @@ export function CompareView({ channels, records, onOpenReport, onBatchRetest }: 
           return (
             <button key={c.id} className={`ch-chip ${on ? 'active' : ''}`} onClick={() => toggle(c.id)}>
               <BrandIcon model={c.models[0] || c.name} brand={c.brand} size={15} />
-              <span>{c.name}</span>
+              <span className="truncate" title={c.name}>{c.name}</span>
             </button>
           );
         })}

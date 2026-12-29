@@ -361,6 +361,7 @@ export function HomeView({
               )}
               <select
                 className="mono"
+                title={selectedModel}
                 value={models.includes(selectedModel) ? selectedModel : models[0]}
                 onChange={(e) => onSelectModel(e.target.value)}
                 disabled={!channels.length || isRunning}
@@ -611,7 +612,7 @@ export function HomeView({
               data-tip={`切换目标为 ${c.name}`}
             >
               <BrandIcon model={c.models[0] || c.name} brand={c.brand} size={14} />
-              <span>{c.name}</span>
+              <span className="truncate">{c.name}</span>
             </button>
           ))}
           <button

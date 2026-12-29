@@ -17,6 +17,7 @@ import type {
   ProxyConfig,
   RefModel,
   ScaleMode,
+  Schedule,
   TextureMode,
   ThemeMode,
   ViewName,
@@ -140,6 +141,7 @@ export function App() {
 
   const [channels, setChannels] = useState<Channel[]>([]);
   const [records, setRecords] = useState<AuditRecord[]>([]);
+  const [schedules, setSchedules] = useState<Schedule[]>([]);
   const [selectedChannelId, setSelectedChannelId] = useState('');
   const [selectedModel, setSelectedModel] = useState('');
   const [activeReportId, setActiveReportId] = useState<string | null>(initialRoute.reportId);
@@ -198,11 +200,15 @@ export function App() {
   const timerRef = useRef<number | null>(null);
   const startMsRef = useRef<number>(0);
   const toastSeqRef = useRef<number>(1);
+  const activeToasts = useRef(new Set<string>());
 
   const notify = useCallback((msg: string, type: 'ok' | 'warn' | 'info' = 'info') => {
+    if (activeToasts.current.has(msg)) return;
+    activeToasts.current.add(msg);
     const id = toastSeqRef.current++;
     setToasts((prev) => [...prev, { id, msg, type }]);
     window.setTimeout(() => {
+      activeToasts.current.delete(msg);
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 3200);
   }, []);
@@ -229,7 +235,7 @@ export function App() {
       setIsolatedDir(res.isolatedDir);
       setLibrary(res.library);
       if (res.proxy) setProxy(res.proxy);
-      if (res.settings.backup_dir) setBackupDir(res.settings.backup_dir);
+      setBackupDir(res.settings.backup_dir || '');
       const parsedDrawTimeout = Number.parseInt(res.settings?.draw_timeout_sec || '', 10);
       if (Number.isFinite(parsedDrawTimeout) && parsedDrawTimeout >= 60 && parsedDrawTimeout <= 3600) {
         setDrawTimeoutSec(parsedDrawTimeout);
@@ -239,6 +245,69 @@ export function App() {
       return null;
     }
   }, []);
+
+  const resultsRequest = useRef(0);
+  const refreshScheduleResults = useCallback(async () => {
+    const request = ++resultsRequest.current;
+    try {
+      const [items, settings] = await Promise.all([api.listRecords(), api.getSettings()]);
+      if (request !== resultsRequest.current) return;
+      setRecords(items);
+      setStats(settings.stats);
+    } catch (error) {
+      if (request === resultsRequest.current) notify(`刷新检测记录失败：${(error as Error).message}`, 'warn');
+    }
+  }, [notify]);
+
+  const previousView = useRef(view);
+  useEffect(() => {
+    if (loading || previousView.current === view) return;
+    previousView.current = view;
+    if (view === 'schedules' || view === 'history') void refreshScheduleResults();
+  }, [loading, view, refreshScheduleResults]);
+
+  const scheduleRequest = useRef(0);
+  const schedulesLoading = useRef(false);
+  const loadSchedules = useCallback(async (poll = false, silent = false) => {
+    if (poll && schedulesLoading.current) return;
+    const request = ++scheduleRequest.current;
+    schedulesLoading.current = true;
+    try {
+      const items = await api.listSchedules();
+      if (request === scheduleRequest.current) setSchedules(items);
+    } catch (error) {
+      if (!silent && request === scheduleRequest.current) notify((error as Error).message, 'warn');
+    } finally {
+      if (request === scheduleRequest.current) schedulesLoading.current = false;
+    }
+  }, [notify]);
+
+  const showingSchedules = view === 'schedules';
+  const sampling = schedules.some((item) => item.lastStatus === 'running');
+  useEffect(() => {
+    if (loading) return;
+    void loadSchedules(false, !showingSchedules);
+    return () => { scheduleRequest.current++; };
+  }, [loading, showingSchedules, loadSchedules]);
+
+  useEffect(() => {
+    if (loading) return;
+    const interval = sampling ? 2000 : showingSchedules ? 5000 : 30000;
+    const timer = window.setInterval(() => void loadSchedules(true, !showingSchedules), interval);
+    return () => window.clearInterval(timer);
+  }, [loading, showingSchedules, sampling, loadSchedules]);
+
+  const previousSchedules = useRef(new Map<string, Schedule>());
+  useEffect(() => {
+    const completed = schedules.some((item) => {
+      const prev = previousSchedules.current.get(item.id);
+      return prev && (item.completedRuns > prev.completedRuns ||
+        (item.lastStatus !== 'running' && (prev.lastStatus === 'running' ||
+          (item.lastRunAt && item.lastRunAt !== prev.lastRunAt))));
+    });
+    previousSchedules.current = new Map(schedules.map((item) => [item.id, item]));
+    if (completed) void refreshScheduleResults();
+  }, [schedules, refreshScheduleResults]);
 
   useEffect(() => {
     let alive = true;
@@ -388,8 +457,11 @@ export function App() {
         setStats(res.stats);
         setLibrary(res.library);
         if (res.proxy) setProxy(res.proxy);
+        if (kv.backup_dir !== undefined) setBackupDir(res.settings.backup_dir ?? kv.backup_dir);
+        return true;
       } catch (err) {
         notify(`保存偏好失败：${(err as Error).message}`, 'warn');
+        return false;
       }
     },
     [notify]
@@ -975,10 +1047,7 @@ export function App() {
                 onTexture={handleTexture}
                 onDensity={handleDensity}
                 onScale={handleScale}
-                onBackupDirChange={(d) => {
-                  setBackupDir(d);
-                  void persistSetting({ backup_dir: d });
-                }}
+                onBackupDirSave={(dir) => persistSetting({ backup_dir: dir })}
                 onDrawTimeoutSave={handleDrawTimeoutSave}
                 onLibraryUpdate={(lib) => {
                   setLibrary(lib);
@@ -999,6 +1068,9 @@ export function App() {
               <SchedulesView
                 channels={channels}
                 notify={notify}
+                schedules={schedules}
+                setSchedules={setSchedules}
+                loadSchedules={loadSchedules}
                 onOpenRecord={(id) => handleOpenReport(records.find((record) => record.id === id) || ({ id } as AuditRecord))}
               />
             ) : activeReport ? (

@@ -17,7 +17,7 @@ interface SettingsViewProps {
   onTexture: (t: TextureMode) => void;
   onDensity: (d: DensityMode) => void;
   onScale: (s: ScaleMode) => void;
-  onBackupDirChange: (d: string) => void;
+  onBackupDirSave: (dir: string) => Promise<boolean>;
   onDrawTimeoutSave: (sec: number) => Promise<void>;
   onLibraryUpdate: (lib: LibraryInfo) => void;
   onProxySave: (mode: 'auto' | 'on' | 'off', url: string) => Promise<void>;
@@ -26,13 +26,20 @@ interface SettingsViewProps {
 }
 
 function validateDirLocal(val: string): { ok: boolean; resolved: string; msg: string } {
-  const v = val.trim().replace(/\/+$/, '');
-  const bad = ['', '/', '/System', '/etc', '/usr', '/bin', '/sbin', '/var', '/Library'];
-  if (bad.includes(v) || v.includes('..') || !v.startsWith('/')) {
-    return { ok: false, resolved: '', msg: '禁止系统敏感目录或相对路径 ..' };
+  const path = val.trim();
+  if (!path) return { ok: true, resolved: '', msg: '' };
+
+  const drive = /^[a-z]:[\\/]/i.test(path);
+  const unc = /^\\\\[^\\/]+[\\/][^\\/]+/.test(path);
+  const parts = path.split(/[\\/]+/).filter((part) => part && part !== '.');
+  const systemRoots = ['system', 'etc', 'usr', 'bin', 'sbin', 'var', 'dev', 'proc', 'sys', 'library'];
+  const allowedUnix = path.startsWith('/') && parts.length > 0 && !systemRoots.includes(parts[0].toLowerCase());
+  if ((!drive && !unc && !allowedUnix) || parts.includes('..')) {
+    return { ok: false, resolved: '', msg: '请填写非系统目录的绝对路径，不含「..」，或留空使用默认目录。' };
   }
-  const isolated = v.endsWith('/ModelLens-Data') ? v : `${v}/ModelLens-Data`;
-  return { ok: true, resolved: isolated, msg: '' };
+  const separator = unc || (drive && path[2] === '\\') ? '\\' : '/';
+  if (parts.at(-1) !== 'ModelLens-Data') parts.push('ModelLens-Data');
+  return { ok: true, resolved: (unc ? '\\\\' : drive ? '' : '/') + parts.join(separator), msg: '' };
 }
 
 export function SettingsView({
@@ -50,7 +57,7 @@ export function SettingsView({
   onTexture,
   onDensity,
   onScale,
-  onBackupDirChange,
+  onBackupDirSave,
   onDrawTimeoutSave,
   onLibraryUpdate,
   onProxySave,
@@ -65,8 +72,21 @@ export function SettingsView({
   const effectiveDrawSec = drawTimeoutSec >= 60 && drawTimeoutSec <= 3600 ? drawTimeoutSec : 600;
   const effectiveDrawMin = Math.round((effectiveDrawSec / 60) * 10) / 10;
   const [drawMinutesInput, setDrawMinutesInput] = useState(String(Math.max(1, Math.round(effectiveDrawSec / 60))));
-  const customDir = backupDir.trim();
-  const dirCheck = customDir ? validateDirLocal(customDir) : null;
+  const [dirDraft, setDirDraft] = useState<string | null>(null);
+  const [savingDir, setSavingDir] = useState(false);
+  const customDir = (dirDraft ?? backupDir).trim();
+  const dirCheck = validateDirLocal(customDir);
+  const canSaveDir = !savingDir && customDir !== backupDir && dirCheck.ok;
+
+  const saveDir = async () => {
+    if (!canSaveDir) return;
+    setSavingDir(true);
+    try {
+      if (await onBackupDirSave(customDir)) setDirDraft(null);
+    } finally {
+      setSavingDir(false);
+    }
+  };
 
   useEffect(() => {
     setProxyUrlInput(proxy.url || '');
@@ -136,10 +156,7 @@ export function SettingsView({
   };
 
   const handleBackup = async () => {
-    if (dirCheck && !dirCheck.ok) {
-      notify(dirCheck.msg, 'warn');
-      return;
-    }
+    if (!dirCheck.ok) return;
     setBackingUp(true);
     try {
       const res = await api.backupDB(customDir || isolatedDir);
@@ -213,7 +230,7 @@ export function SettingsView({
             </div>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
+          <div className="pref-controls">
             <div>
               <div style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--ink-2)', marginBottom: 8 }}>列表密度</div>
               <div className="seg" style={{ width: '100%' }}>
@@ -307,7 +324,7 @@ export function SettingsView({
           </div>
         </div>
 
-        <div style={{ borderLeft: '1px solid var(--line)', paddingLeft: 32, display: 'flex', flexDirection: 'column', gap: 20 }}>
+        <div className="pref-storage">
           <div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
               <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--ink-2)' }}>网络代理</span>
@@ -394,21 +411,30 @@ export function SettingsView({
 
           <div style={{ borderTop: '1px solid var(--line)', paddingTop: 16 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-              <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--ink-2)' }}>本地备份根目录</span>
-              {dirCheck && <span className={`status-dual ${dirCheck.ok ? 'ok' : 'bad'}`} style={{ fontSize: '0.74rem' }}>
-                <span className="s-dot" />
-                {dirCheck.ok ? '自动套层隔离' : '已拦截非法路径'}
-              </span>}
+              <label htmlFor="backup-dir" style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--ink-2)' }}>本地备份根目录</label>
             </div>
-            <input
-              className={`input mono ${dirCheck?.ok === false ? 'error' : ''}`}
-              value={backupDir}
-              onChange={(e) => onBackupDirChange(e.target.value)}
-            />
-            <div style={{ fontSize: '0.76rem', marginTop: 6, color: !dirCheck ? 'var(--ink-3)' : dirCheck.ok ? 'var(--ok)' : 'var(--bad)' }}>
-              {!dirCheck ? '尚未设置（默认保存在主数据目录）' : dirCheck.ok ? (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <input
+                id="backup-dir"
+                className="input mono"
+                aria-invalid={!dirCheck.ok}
+                aria-describedby="backup-dir-hint"
+                value={dirDraft ?? backupDir}
+                readOnly={savingDir}
+                onChange={(event) => setDirDraft(event.target.value)}
+                onBlur={() => void saveDir()}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && !event.nativeEvent.isComposing) event.currentTarget.blur();
+                }}
+              />
+              <button className="btn-line" disabled={!canSaveDir} onMouseDown={(event) => event.preventDefault()} onClick={() => void saveDir()}>
+                {savingDir ? '保存中…' : '保存'}
+              </button>
+            </div>
+            <div id="backup-dir-hint" style={{ fontSize: '0.76rem', marginTop: 6, color: !dirCheck.ok ? 'var(--warn)' : 'var(--ink-3)' }}>
+              {!customDir ? '尚未设置（默认保存在主数据目录）' : dirCheck.ok ? (
                 <>
-                  实际写入：<code className="mono" style={{ fontWeight: 600 }}>{dirCheck.resolved}/</code>
+                  实际写入：<code className="mono" style={{ fontWeight: 600 }}>{dirCheck.resolved}</code>
                 </>
               ) : (
                 dirCheck.msg
@@ -441,7 +467,7 @@ export function SettingsView({
             <button className="btn-line" disabled={syncing} onClick={handleSync} data-tip="从 lm.ikale.io / jsdmirror 同步最新模型指纹参考库">
               {syncing ? '同步中…' : '更新指纹库'}
             </button>
-            <button className="btn-cta" style={{ height: 32, padding: '0 16px', fontSize: '0.82rem' }} disabled={backingUp || dirCheck?.ok === false} onClick={handleBackup}>
+            <button className="btn-cta" style={{ height: 32, padding: '0 16px', fontSize: '0.82rem' }} disabled={backingUp || !dirCheck.ok} onClick={handleBackup}>
               {backingUp ? '备份中…' : '立即备份'}
             </button>
           </div>

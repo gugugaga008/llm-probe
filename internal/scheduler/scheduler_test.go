@@ -149,20 +149,35 @@ func TestSchedulerMaxRunsAutoDisablesAndPersistsRun(t *testing.T) {
 
 func TestSchedulerScheduleRunPersistence(t *testing.T) {
 	scheduler, st, channel, _ := newSchedulerFixture(t, http.HandlerFunc(sseHandler))
-	plan := createPlan(t, scheduler, channel, 0)
+	plan := createPlan(t, scheduler, channel, 6)
 	if err := scheduler.RunNow(plan.ID); err != nil {
 		t.Fatal(err)
 	}
-	waitForSchedule(t, st, plan.ID, func(p store.Schedule) bool { return p.CompletedRuns == 1 && p.LastStatus != "running" })
-	runs, err := st.ListScheduleRuns(plan.ID)
-	if err != nil {
-		t.Fatal(err)
+	var runs []store.ScheduleRun
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
+		var err error
+		runs, err = st.ListScheduleRuns(plan.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(runs) > 0 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 	if len(runs) != 1 {
 		t.Fatalf("got %d schedule runs, want 1", len(runs))
 	}
-	if runs[0].CreatedAt == "" || runs[0].ID == "" || runs[0].Status == "" {
+	if runs[0].CreatedAt == "" || runs[0].ID == "" || runs[0].Status != "ok" {
 		t.Fatalf("incomplete schedule run: %+v", runs[0])
+	}
+	plans, err := st.ListSchedules()
+	if err != nil || len(plans) != 1 {
+		t.Fatalf("list schedules: %+v, err=%v", plans, err)
+	}
+	got := plans[0]
+	if got.CompletedRuns != 1 || got.LastStatus != runs[0].Status || got.LastRunAt != runs[0].CreatedAt || got.LastSummary == "" || got.LastSummary == "正在采样" {
+		t.Fatalf("visible run %+v has stale summary: %+v", runs[0], got)
 	}
 }
 
@@ -213,7 +228,7 @@ func TestSchedulerRecoversInterruptedRunOnce(t *testing.T) {
 			if scenario.maxRuns == 1 {
 				plan.NextRunAt = plan.LastRunAt
 			}
-			if err := st.SaveSchedule(plan, nil); err != nil {
+			if err := st.SaveSchedule(plan); err != nil {
 				t.Fatal(err)
 			}
 			scheduler.tick()
@@ -255,7 +270,7 @@ func TestSchedulerShutdownPersistsActiveRun(t *testing.T) {
 	defer close(release)
 	plan := createPlan(t, scheduler, channel, 6)
 	plan.NextRunAt = time.Now().UTC().Add(-time.Minute).Format(time.RFC3339)
-	if err := st.SaveSchedule(plan, nil); err != nil {
+	if err := st.SaveSchedule(plan); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(t.Context())

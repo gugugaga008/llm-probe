@@ -66,6 +66,21 @@ type Schedule struct {
 	UpdatedAt       string `json:"updatedAt"`
 }
 
+func (plan Schedule) Exhausted() bool {
+	return plan.MaxRuns > 0 && plan.CompletedRuns >= plan.MaxRuns
+}
+
+func (plan *Schedule) Reschedule(now time.Time) {
+	plan.UpdatedAt = now.Format(time.RFC3339)
+	plan.NextRunAt = ""
+	if plan.Exhausted() {
+		plan.Enabled = false
+	}
+	if plan.Enabled {
+		plan.NextRunAt = now.Add(time.Duration(plan.IntervalMinutes) * time.Minute).Format(time.RFC3339)
+	}
+}
+
 type ScheduleRun struct {
 	ID           string  `json:"id"`
 	ScheduleID   string  `json:"scheduleId"`
@@ -144,38 +159,59 @@ func (st *Store) ListScheduleRuns(id string) ([]ScheduleRun, error) {
 	return listJSON[ScheduleRun](st.db, `SELECT data FROM schedule_runs WHERE schedule_id=? ORDER BY created_at DESC,rowid DESC LIMIT 100`, id)
 }
 
-func (st *Store) SaveSchedule(schedule Schedule, sample *ScheduleRun) error {
+func (st *Store) SaveSchedule(schedule Schedule) error {
 	data, err := json.Marshal(schedule)
 	if err != nil {
 		return err
 	}
+	_, err = st.db.Exec(`INSERT INTO schedules(id,data) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data`, schedule.ID, string(data))
+	return err
+}
+
+func (st *Store) CompleteScheduleRun(id string, run ScheduleRun, summary string, now time.Time) (Schedule, error) {
 	tx, err := st.db.Begin()
 	if err != nil {
-		return err
+		return Schedule{}, err
 	}
 	defer tx.Rollback()
-	if _, err = tx.Exec(`INSERT INTO schedules(id,data) VALUES(?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data`, schedule.ID, string(data)); err != nil {
-		return err
+	plan, err := readJSON[Schedule](tx.QueryRow(`SELECT data FROM schedules WHERE id=?`, id))
+	if err != nil {
+		return Schedule{}, err
 	}
-	if sample != nil {
-		run := *sample
-		run.ScheduleID = schedule.ID
-		now := time.Now().UTC()
-		if run.ID == "" {
-			run.ID = fmt.Sprintf("sample_%s_%d", schedule.ID, now.UnixNano())
-		}
-		if run.CreatedAt == "" {
-			run.CreatedAt = now.Format(time.RFC3339Nano)
-		}
-		body, err := json.Marshal(run)
-		if err != nil {
-			return err
-		}
-		if _, err = tx.Exec(`INSERT INTO schedule_runs(id,schedule_id,record_id,created_at,data) VALUES(?,?,?,?,?)`, run.ID, run.ScheduleID, run.RecordID, run.CreatedAt, string(body)); err != nil {
-			return err
-		}
+	run.ScheduleID = id
+	if run.ID == "" {
+		run.ID = fmt.Sprintf("sample_%s_%d", id, now.UnixNano())
 	}
-	return tx.Commit()
+	recovered := run.CreatedAt != ""
+	if !recovered {
+		run.CreatedAt = now.Format(time.RFC3339Nano)
+	}
+	plan.CompletedRuns++
+	plan.LastRunAt, plan.LastStatus, plan.LastSummary = run.CreatedAt, run.Status, summary
+	if recovered && !plan.Exhausted() {
+		plan.UpdatedAt = now.Format(time.RFC3339)
+	} else {
+		plan.Reschedule(now)
+	}
+
+	body, err := json.Marshal(run)
+	if err != nil {
+		return Schedule{}, err
+	}
+	if _, err = tx.Exec(`INSERT INTO schedule_runs(id,schedule_id,record_id,created_at,data) VALUES(?,?,?,?,?)`, run.ID, id, run.RecordID, run.CreatedAt, string(body)); err != nil {
+		return Schedule{}, err
+	}
+	data, err := json.Marshal(plan)
+	if err != nil {
+		return Schedule{}, err
+	}
+	if err := tx.QueryRow(`UPDATE schedules SET data=? WHERE id=? RETURNING id`, string(data), id).Scan(&plan.ID); err != nil {
+		return Schedule{}, err
+	}
+	if err := tx.Commit(); err != nil {
+		return Schedule{}, err
+	}
+	return plan, nil
 }
 
 func (st *Store) DeleteSchedule(id string) error {

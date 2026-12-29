@@ -48,7 +48,7 @@ export function ChannelsView({ channels, onAdd, onEdit, onDelete, onGoTest, noti
           还没有保存任何供应商。点击「+ 添加供应商」，支持智能粘贴文本与 Base64 密钥解码。
         </div>
       ) : mode === 'table' ? (
-        <div className="bench-wrap" style={{ marginTop: 6 }}>
+        <div className="bench-wrap provider-table" role="region" aria-label="供应商列表" tabIndex={0} style={{ marginTop: 6 }}>
           <table className="bench-table">
             <thead>
               <tr>
@@ -122,13 +122,13 @@ export function ChannelsView({ channels, onAdd, onEdit, onDelete, onGoTest, noti
           </table>
         </div>
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 24, marginTop: 12 }}>
+        <div className="provider-grid">
           {channels.map((ch) => (
             <div key={ch.id} style={{ padding: '16px 0', borderBottom: '1px solid var(--line)', display: 'flex', flexDirection: 'column', gap: 9 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap' }}>
+                <div className="provider-identity">
                   <BrandIcon model={ch.models[0] || ch.name} brand={ch.brand} size={16} />
-                  <strong>{ch.name}</strong>
+                  <strong className="truncate" title={ch.name}>{ch.name}</strong>
                   <span className="tag-m">{PROTO_INFO[ch.proto].label}</span>
                 </div>
                 <div>
@@ -154,7 +154,7 @@ export function ChannelsView({ channels, onAdd, onEdit, onDelete, onGoTest, noti
               </div>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 {ch.models.map((m) => (
-                  <span key={m} className="tag-m">
+                  <span key={m} className="tag-m" title={m}>
                     {m}
                   </span>
                 ))}

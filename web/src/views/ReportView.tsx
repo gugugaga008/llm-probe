@@ -110,7 +110,7 @@ export function ReportView({
   };
 
   return (
-    <div className="view-fade">
+    <div className="view-fade report-view">
       <div className="report-crumb">
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           <button className="btn-line" style={{ height: 30 }} onClick={onBack}>
@@ -133,7 +133,7 @@ export function ReportView({
             </span>
           )}
           <span style={{ fontSize: '0.78rem', color: 'var(--ink-4)' }}>
-            {formatTimeShort(record.createdAt)} · 思考:{EFFORT_LABELS[record.effortUsed] || record.effortUsed}
+            <time dateTime={record.createdAt}>{formatTimeShort(record.createdAt)}</time> · 思考:{EFFORT_LABELS[record.effortUsed] || record.effortUsed}
           </span>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -328,7 +328,7 @@ export function ReportView({
           {record.candidates.length > 0 && (
             <div className="cand-board">
               {cands.map((c, ci) => (
-                <div key={c.name} className={`cand-row ${ci === 0 ? 'top1' : ''}`}>
+                <div key={c.name} className={`cand-row candidate ${ci === 0 ? 'top1' : ''}`}>
                   <span className="cand-idx">{ci + 1}</span>
                   <span className="cand-name">{c.name}</span>
                   <span className="cand-fam">{c.family}</span>

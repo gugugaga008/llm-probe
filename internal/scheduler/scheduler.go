@@ -31,21 +31,6 @@ func New(st *store.Store, audits *runner.Runner) *Scheduler {
 	return &Scheduler{store: st, runner: audits, running: make(map[string]context.CancelFunc)}
 }
 
-func exhausted(plan store.Schedule) bool {
-	return plan.MaxRuns > 0 && plan.CompletedRuns >= plan.MaxRuns
-}
-
-func reschedule(plan *store.Schedule, now time.Time) {
-	plan.UpdatedAt = now.Format(time.RFC3339)
-	plan.NextRunAt = ""
-	if exhausted(*plan) {
-		plan.Enabled = false
-	}
-	if plan.Enabled {
-		plan.NextRunAt = now.Add(time.Duration(plan.IntervalMinutes) * time.Minute).Format(time.RFC3339)
-	}
-}
-
 func (scheduler *Scheduler) Save(id string, input store.Schedule) (store.Schedule, error) {
 	scheduler.mu.Lock()
 	defer scheduler.mu.Unlock()
@@ -78,8 +63,8 @@ func (scheduler *Scheduler) Save(id string, input store.Schedule) (store.Schedul
 	plan.ChannelID, plan.ChannelName, plan.Brand = channel.ID, channel.Name, channel.Brand
 	plan.IntervalMinutes, plan.MaxRuns, plan.FPRounds = input.IntervalMinutes, input.MaxRuns, input.FPRounds
 	plan.CheckHealth, plan.Enabled = input.CheckHealth, input.Enabled
-	reschedule(&plan, now)
-	return plan, scheduler.store.SaveSchedule(plan, nil)
+	plan.Reschedule(now)
+	return plan, scheduler.store.SaveSchedule(plan)
 }
 
 func (scheduler *Scheduler) Toggle(id string) (store.Schedule, error) {
@@ -89,12 +74,12 @@ func (scheduler *Scheduler) Toggle(id string) (store.Schedule, error) {
 	if err != nil {
 		return plan, err
 	}
-	if !plan.Enabled && exhausted(plan) {
+	if !plan.Enabled && plan.Exhausted() {
 		return plan, ErrLimit
 	}
 	plan.Enabled = !plan.Enabled
-	reschedule(&plan, time.Now().UTC())
-	return plan, scheduler.store.SaveSchedule(plan, nil)
+	plan.Reschedule(time.Now().UTC())
+	return plan, scheduler.store.SaveSchedule(plan)
 }
 
 func (scheduler *Scheduler) Delete(id string) error {
@@ -131,7 +116,7 @@ func (scheduler *Scheduler) Run(ctx context.Context) {
 
 func due(plan store.Schedule, now time.Time) bool {
 	next, err := time.Parse(time.RFC3339, plan.NextRunAt)
-	return plan.Enabled && !exhausted(plan) && err == nil && !next.After(now)
+	return plan.Enabled && !plan.Exhausted() && err == nil && !next.After(now)
 }
 
 func interrupted(plan store.Schedule) bool {
@@ -171,20 +156,21 @@ func (scheduler *Scheduler) start(id string, manual bool) error {
 	now := time.Now().UTC()
 	if interrupted(plan) {
 		result := store.ScheduleRun{Status: "error", Error: "上次采样中断，未收到检测结果。", CreatedAt: plan.LastRunAt}
-		if err := scheduler.finish(&plan, result, "上次采样中断，请查看记录", now); err != nil {
+		plan, err = scheduler.store.CompleteScheduleRun(id, result, "上次采样中断，请查看记录", now)
+		if err != nil {
 			return err
 		}
 	}
 	if !manual && !due(plan, now) {
 		return nil
 	}
-	if exhausted(plan) {
+	if plan.Exhausted() {
 		return ErrLimit
 	}
 	plan.LastStatus, plan.LastSummary = "running", "正在采样"
 	plan.LastRunAt = now.Format(time.RFC3339)
-	reschedule(&plan, now)
-	if err := scheduler.store.SaveSchedule(plan, nil); err != nil {
+	plan.Reschedule(now)
+	if err := scheduler.store.SaveSchedule(plan); err != nil {
 		return err
 	}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -257,30 +243,14 @@ func summarize(record store.Record, err error, fpRequested bool) (store.Schedule
 	return result, fmt.Sprintf("首字 %.2f 秒，每秒 %.1f 个词元", record.TTFTText, record.TPS)
 }
 
-func (scheduler *Scheduler) finish(plan *store.Schedule, result store.ScheduleRun, summary string, now time.Time) error {
-	plan.CompletedRuns++
-	plan.LastStatus, plan.LastSummary = result.Status, summary
-	plan.UpdatedAt = now.Format(time.RFC3339)
-	if result.CreatedAt == "" || exhausted(*plan) {
-		reschedule(plan, now)
-	}
-	return scheduler.store.SaveSchedule(*plan, &result)
-}
-
 func (scheduler *Scheduler) sample(ctx context.Context, plan store.Schedule) {
 	record, err := scheduler.audit(ctx, plan)
 	result, summary := summarize(record, err, plan.FPRounds > 0)
 	scheduler.mu.Lock()
 	defer scheduler.mu.Unlock()
 	defer delete(scheduler.running, plan.ID)
-	latest, err := scheduler.store.GetSchedule(plan.ID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return
-	}
-	if err == nil {
-		err = scheduler.finish(&latest, result, summary, time.Now().UTC())
-	}
-	if err != nil {
+	_, err = scheduler.store.CompleteScheduleRun(plan.ID, result, summary, time.Now().UTC())
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		log.Printf("save schedule %s: %v", plan.ID, err)
 	}
 }

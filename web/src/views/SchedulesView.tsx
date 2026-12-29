@@ -3,7 +3,14 @@ import { api } from '../api/client';
 import type { Channel, Effort, Schedule, ScheduleRun } from '../types';
 import { EFFORT_LABELS } from '../types';
 
-interface SchedulesViewProps { channels: Channel[]; notify: (msg: string, type?: 'ok' | 'warn' | 'info') => void; onOpenRecord: (id: string) => void; }
+interface SchedulesViewProps {
+  channels: Channel[];
+  notify: (msg: string, type?: 'ok' | 'warn' | 'info') => void;
+  onOpenRecord: (id: string) => void;
+  schedules: Schedule[];
+  setSchedules: React.Dispatch<React.SetStateAction<Schedule[]>>;
+  loadSchedules: () => Promise<void>;
+}
 type FormState = { name: string; channelId: string; model: string; effort: Effort; intervalMinutes: number; maxRuns: number; fpRounds: number; checkHealth: boolean; enabled: boolean };
 const initialForm: FormState = { name: '', channelId: '', model: '', effort: 'medium', intervalMinutes: 30, maxRuns: 0, fpRounds: 1, checkHealth: true, enabled: true };
 const presets = [
@@ -30,10 +37,45 @@ function confidenceLabel({ status, fpStatus, fpConfidence }: ScheduleRun) {
   return fpConfidence > 0 ? `${Math.round(fpConfidence)}%` : '—';
 }
 
-export function SchedulesView({ channels, notify, onOpenRecord }: SchedulesViewProps) {
-  const [schedules, setSchedules] = useState<Schedule[]>([]); const [form, setForm] = useState<FormState>(initialForm); const [formOpen, setFormOpen] = useState(false); const [expanded, setExpanded] = useState<string | null>(null); const [runs, setRuns] = useState<Record<string, ScheduleRun[]>>({});
-  const load = async () => { try { setSchedules(await api.listSchedules()); } catch (error) { notify((error as Error).message, 'warn'); } };
-  useEffect(() => { void load(); const timer = window.setInterval(() => void load(), 30000); return () => window.clearInterval(timer); }, []);
+function SamplingTimer({ schedule }: { schedule: Schedule }) {
+  const [start] = useState(() => schedule.lastStatus === 'running'
+    ? Math.max(0, Date.parse(schedule.lastRunAt) || 0, Date.parse(schedule.updatedAt) || 0) || Date.now()
+    : Date.now());
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const seconds = Math.max(0, Math.floor((now - start) / 1000));
+  return <div className="sampling-indicator">
+    <span className="spin-sm" aria-hidden="true" />正在采样
+    <span className="mono" role="timer">已用时 {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, '0')}</span>
+  </div>;
+}
+
+export function SchedulesView({ channels, notify, onOpenRecord, schedules, setSchedules, loadSchedules }: SchedulesViewProps) {
+  const [form, setForm] = useState<FormState>(initialForm);
+  const [formOpen, setFormOpen] = useState(false);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [runs, setRuns] = useState<ScheduleRun[]>([]);
+  const [submitting, setSubmitting] = useState<string[]>([]);
+
+  const active = schedules.find((item) => item.id === expanded);
+  useEffect(() => {
+    if (!expanded) return;
+    let current = true;
+    api.listScheduleRuns(expanded).then((items) => {
+      if (current) setRuns(items);
+    }).catch((error) => {
+      if (current) notify((error as Error).message, 'warn');
+    });
+    return () => { current = false; };
+  }, [expanded, active?.completedRuns, active?.lastRunAt, active?.lastStatus, notify]);
+
+  const expand = (id: string | null) => {
+    setRuns([]);
+    setExpanded(id);
+  };
   const selectedChannel = channels.find((channel) => channel.id === form.channelId);
   const openForm = (intervalMinutes = initialForm.intervalMinutes, maxRuns = initialForm.maxRuns) => {
     setForm({ ...initialForm, intervalMinutes, maxRuns });
@@ -41,10 +83,21 @@ export function SchedulesView({ channels, notify, onOpenRecord }: SchedulesViewP
   };
   const save = async (event: React.FormEvent) => { event.preventDefault(); if (!form.name || !form.channelId || !form.model) return; try { const created = await api.createSchedule(form); setSchedules((prev) => [created, ...prev]); setForm(initialForm); setFormOpen(false); notify('巡检计划已创建', 'ok'); } catch (error) { notify((error as Error).message, 'warn'); } };
   const toggle = async (schedule: Schedule) => { try { const updated = await api.toggleSchedule(schedule.id); setSchedules((prev) => prev.map((item) => item.id === updated.id ? updated : item)); } catch (error) { notify((error as Error).message, 'warn'); } };
-  const runNow = async (schedule: Schedule) => { try { const result = await api.runScheduleNow(schedule.id); notify(result.message || '已提交抽测', 'info'); await load(); if (expanded === schedule.id) await refreshRuns(schedule.id); else await expand(schedule.id); } catch (error) { notify((error as Error).message, 'warn'); } };
+  const runNow = async (schedule: Schedule) => {
+    if (schedule.lastStatus === 'running' || submitting.includes(schedule.id)) return;
+    setSubmitting((prev) => [...prev, schedule.id]);
+    if (expanded !== schedule.id) expand(schedule.id);
+    try {
+      const result = await api.runScheduleNow(schedule.id);
+      notify(result.message || '已提交抽测', 'info');
+      await loadSchedules();
+    } catch (error) {
+      notify((error as Error).message, 'warn');
+    } finally {
+      setSubmitting((prev) => prev.filter((id) => id !== schedule.id));
+    }
+  };
   const remove = async (id: string) => { try { await api.deleteSchedule(id); setSchedules((prev) => prev.filter((item) => item.id !== id)); } catch (error) { notify((error as Error).message, 'warn'); } };
-  const refreshRuns = async (id: string) => { try { const items = await api.listScheduleRuns(id); setRuns((prev) => ({ ...prev, [id]: items })); } catch (error) { notify((error as Error).message, 'warn'); } };
-  const expand = async (id: string) => { const next = expanded === id ? null : id; setExpanded(next); if (next) await refreshRuns(id); };
   const countdown = (at: string) => { if (!at) return '等待安排'; const ms = new Date(at).getTime() - Date.now(); if (ms <= 0) return '即将执行'; const minutes = Math.ceil(ms / 60000); return minutes < 60 ? `${minutes} 分钟后` : `${Math.ceil(minutes / 60)} 小时后`; };
   const statusText = (schedule: Schedule) => schedule.maxRuns > 0 && schedule.completedRuns >= schedule.maxRuns ? '已完成' : schedule.enabled ? '运行中' : '已暂停';
   const baseline = (items: ScheduleRun[]) => { const counts = new Map<string, number>(); items.forEach((item) => counts.set(item.fpMatchModel, (counts.get(item.fpMatchModel) || 0) + 1)); return [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || ''; };
@@ -91,12 +144,13 @@ export function SchedulesView({ channels, notify, onOpenRecord }: SchedulesViewP
         ))}
       </div>
     </section> : <div className="schedule-list">{schedules.map((schedule) => {
-      const scheduleRuns = runs[schedule.id] || [];
-      const base = baseline(scheduleRuns);
+      const running = schedule.lastStatus === 'running';
+      const busy = running || submitting.includes(schedule.id);
+      const base = expanded === schedule.id ? baseline(runs) : '';
       const status = statusText(schedule);
       const result = lastResult(schedule);
       return <section className={`schedule-card ${expanded === schedule.id ? 'expanded' : ''}`} key={schedule.id}>
-        <button className="schedule-summary" aria-expanded={expanded === schedule.id} onClick={() => void expand(schedule.id)}>
+        <button className="schedule-summary" aria-expanded={expanded === schedule.id} onClick={() => expand(expanded === schedule.id ? null : schedule.id)}>
           <span className="schedule-state">
             <small>计划状态</small>
             <span className={`schedule-status ${status === '运行中' ? 'active' : status === '已完成' ? 'done' : 'paused'}`}><span className="s-dot" />{status}</span>
@@ -113,11 +167,30 @@ export function SchedulesView({ channels, notify, onOpenRecord }: SchedulesViewP
           <span className="schedule-chevron">⌄</span>
         </button>
         <div className="schedule-actions">
-          <button className="btn-quiet" onClick={() => void runNow(schedule)}>立即抽测</button>
+          <button className="btn-quiet" disabled={busy} onClick={() => void runNow(schedule)}>
+            {busy ? <><span className="spin-sm" aria-hidden="true" />采样中…</> : '立即抽测'}
+          </button>
           {status !== '已完成' && <button className="btn-quiet" onClick={() => void toggle(schedule)}>{schedule.enabled ? '暂停' : '恢复'}</button>}
           <button className="btn-danger-quiet" onClick={() => void remove(schedule.id)}>删除</button>
         </div>
-        {expanded === schedule.id && <div className="schedule-timeline"><div className="timeline-head"><strong>稳定性时间线</strong><span>{scheduleRuns.length} 次记录</span></div>{scheduleRuns.length === 0 ? <div className="empty-state">暂无执行记录</div> : <div className="timeline-table"><div className="timeline-row timeline-label"><span>时间</span><span>TTFT / TPS</span><span>匹配模型</span><span>体检</span><span>报告</span></div>{scheduleRuns.map((item) => { const drift = Boolean(base && item.fpMatchModel && item.fpMatchModel !== base); return <div className={`timeline-row ${drift ? 'drift' : ''}`} key={item.id}><span className="mono">{new Date(item.createdAt).toLocaleString()}</span><span className="mono">{item.ttftText.toFixed(2)}s / {Math.round(item.tps)} t/s</span><span>{item.fpMatchModel} <small>{confidenceLabel(item)}</small>{drift && <em>漂移</em>}</span><span className="mono"><b>{item.healthOk}</b> / <i>{item.healthWarn}</i> / <strong>{item.healthBad}</strong></span><span>{item.error ? <span className="timeline-error">{item.error}</span> : <button className="btn-quiet" onClick={() => onOpenRecord(item.recordId)}>看完整报告 →</button>}</span></div>; })}</div>}</div>}
+        {expanded === schedule.id && <div className="schedule-timeline">
+          <div className="timeline-head"><strong>稳定性时间线</strong><span>{runs.length} 次记录</span></div>
+          {busy && <SamplingTimer schedule={schedule} />}
+          {!busy && !runs.length && <div className="empty-state">暂无执行记录</div>}
+          {runs.length > 0 && <div className="timeline-table" role="region" aria-label="稳定性时间线" tabIndex={0}>
+            <div className="timeline-row timeline-label"><span>时间</span><span>TTFT / TPS</span><span>匹配模型</span><span>体检</span><span>报告</span></div>
+            {runs.map((item) => {
+              const drift = Boolean(base && item.fpMatchModel && item.fpMatchModel !== base);
+              return <div className={`timeline-row ${drift ? 'drift' : ''}`} key={item.id}>
+                <time className="mono" dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString()}</time>
+                <span className="mono">{item.ttftText.toFixed(2)}s / {Math.round(item.tps)} t/s</span>
+                <span>{item.fpMatchModel} <small>{confidenceLabel(item)}</small>{drift && <em>漂移</em>}</span>
+                <span className="mono"><b>{item.healthOk}</b> / <i>{item.healthWarn}</i> / <strong>{item.healthBad}</strong></span>
+                <span>{item.error ? <span className="timeline-error">{item.error}</span> : <button className="btn-quiet" onClick={() => onOpenRecord(item.recordId)}>看完整报告 →</button>}</span>
+              </div>;
+            })}
+          </div>}
+        </div>}
       </section>;
     })}</div>}
   </div>;

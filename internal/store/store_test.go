@@ -3,7 +3,9 @@ package store
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestStoreCRUDAndBackup(t *testing.T) {
@@ -141,6 +143,54 @@ func TestRecordMigration(t *testing.T) {
 	}
 }
 
+func TestCompleteScheduleRunAtomic(t *testing.T) {
+	st, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	plan := Schedule{
+		ID: "schedule-1", Enabled: true, MaxRuns: 6, IntervalMinutes: 5,
+		LastStatus: "running", LastSummary: "正在采样", LastRunAt: "2026-12-29T00:00:00Z",
+		NextRunAt: "2026-12-29T00:05:00Z", UpdatedAt: "2026-12-29T00:00:00Z",
+	}
+	if err := st.SaveSchedule(plan); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.db.Exec(`CREATE TRIGGER reject_summary BEFORE UPDATE ON schedules
+		BEGIN SELECT RAISE(ABORT, 'summary rejected'); END`); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 29, 0, 0, 12, 0, time.UTC)
+	run := ScheduleRun{ID: "run-1", Status: "ok"}
+	if _, err := st.CompleteScheduleRun(plan.ID, run, "done", now); err == nil || !strings.Contains(err.Error(), "summary rejected") {
+		t.Fatalf("expected summary update failure, got %v", err)
+	}
+	if runs, err := st.ListScheduleRuns(plan.ID); err != nil || len(runs) != 0 {
+		t.Fatalf("run visible after rollback: %+v, err=%v", runs, err)
+	}
+	if got, err := st.GetSchedule(plan.ID); err != nil || got != plan {
+		t.Fatalf("schedule changed after rollback: %+v, err=%v", got, err)
+	}
+
+	if _, err := st.db.Exec(`DROP TRIGGER reject_summary`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CompleteScheduleRun(plan.ID, run, "done", now); err != nil {
+		t.Fatal(err)
+	}
+	run.ScheduleID, run.CreatedAt = plan.ID, "2026-12-29T00:00:12Z"
+	if runs, err := st.ListScheduleRuns(plan.ID); err != nil || len(runs) != 1 || runs[0] != run {
+		t.Fatalf("unexpected timeline: %+v, err=%v", runs, err)
+	}
+	plan.CompletedRuns, plan.LastRunAt, plan.LastStatus, plan.LastSummary = 1, run.CreatedAt, run.Status, "done"
+	plan.UpdatedAt, plan.NextRunAt = run.CreatedAt, "2026-12-29T00:05:12Z"
+	if plans, err := st.ListSchedules(); err != nil || len(plans) != 1 || plans[0] != plan {
+		t.Fatalf("unexpected schedule summary: %+v, err=%v", plans, err)
+	}
+}
+
 func TestDeleteChannelCleansDependentSchedules(t *testing.T) {
 	st, err := Open(t.TempDir())
 	if err != nil {
@@ -153,8 +203,10 @@ func TestDeleteChannelCleansDependentSchedules(t *testing.T) {
 		t.Fatal(err)
 	}
 	schedule := Schedule{ID: "schedule-1", ChannelID: channel.ID, Name: "dependent"}
-	run := &ScheduleRun{ID: "run-1", ScheduleID: schedule.ID, CreatedAt: "2026-12-29T00:00:00Z"}
-	if err := st.SaveSchedule(schedule, run); err != nil {
+	if err := st.SaveSchedule(schedule); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CompleteScheduleRun(schedule.ID, ScheduleRun{Status: "ok"}, "done", time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.DeleteChannel(channel.ID); err != nil {

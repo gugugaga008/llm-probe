@@ -40,14 +40,19 @@ export function Header({
       if (!nav || !slider) return;
       const active = nav.querySelector(`.nav-link[data-key="${activeKey}"]`) as HTMLElement | null;
       if (!active) return;
-      const nr = nav.getBoundingClientRect();
-      const r = active.getBoundingClientRect();
-      slider.style.width = `${r.width}px`;
-      slider.style.transform = `translateX(${r.left - nr.left}px)`;
+      const left = active.offsetLeft;
+      const right = left + active.offsetWidth;
+      slider.style.width = `${active.offsetWidth}px`;
+      slider.style.transform = `translateX(${left}px)`;
+      if (left < nav.scrollLeft) nav.scrollLeft = left;
+      else if (right > nav.scrollLeft + nav.clientWidth) nav.scrollLeft = right - nav.clientWidth;
     };
-    requestAnimationFrame(update);
+    const frame = requestAnimationFrame(update);
     window.addEventListener('resize', update);
-    return () => window.removeEventListener('resize', update);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('resize', update);
+    };
   }, [activeKey, recordsCount, channelsCount]);
 
   const themeLabel = theme === 'dark' ? '暗房极黑' : theme === 'warm' ? '博物暖纸' : '画报纯白';
@@ -159,11 +164,12 @@ export function Header({
             )}
           </button>
           <button
-            className="btn-line"
+            className="btn-line header-add"
+            aria-label="添加中转站"
             onClick={onOpenAddSupplier}
             data-tip="粘贴文本/Base64 或手动添加新的中转站"
           >
-            + 添加中转站
+            + <span>添加中转站</span>
           </button>
         </div>
       </div>
