@@ -1,0 +1,2391 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light" data-texture="clean" data-density="comfortable" data-scale="100">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ModelLens 镜测</title>
+<style>
+/* ==========================================================================
+   1. DESIGN TOKENS — Direction B Editorial × Dubias Pixel Craft
+   ========================================================================== */
+:root {
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", "PingFang SC", "Hiragino Sans GB", sans-serif;
+  --font-mono: "SF Mono", "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+
+  --bg: #FFFFFF;
+  --bg-subtle: #F7F7F9;
+  --bg-panel: #FAFAFB;
+  --bg-stage: #F4F5F7;
+  --bg-hover: #EFEFF3;
+  --bg-rail: #FCFCFD;
+
+  --ink: #09090B;
+  --ink-2: #3F3F46;
+  --ink-3: #71717A;
+  --ink-4: #A1A1AA;
+
+  --cta-bg: #09090B;
+  --cta-hover: #27272A;
+  --cta-fg: #FFFFFF;
+
+  --line: #E8E8EE;
+  --line-2: #D4D4DD;
+
+  --ok: #15803D;
+  --ok-bar: #16A34A;
+  --ok-soft: rgba(21, 128, 61, 0.10);
+
+  --warn: #B45309;
+  --warn-bar: #D97706;
+  --warn-soft: rgba(180, 83, 9, 0.11);
+
+  --bad: #BE123C;
+  --bad-bar: #E11D48;
+  --bad-soft: rgba(190, 18, 60, 0.10);
+
+  --blue: #2563EB;
+  --blue-bar: #3B82F6;
+
+  --wf-think: #94A3B8;
+  --rain-bg: #F3F4F6;
+  --rain-px: 15, 23, 42;
+  --dash-off: #E4E4E7;
+  --dash-on: #18181B;
+
+  --shadow-pop: 0 20px 50px rgba(9, 9, 11, 0.14), 0 1px 3px rgba(9, 9, 11, 0.06);
+
+  --container: 1180px;
+  --px: 36px;
+  --row-py: 15px;
+  --gap: 22px;
+
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --t-fast: 150ms;
+  --t-base: 240ms;
+}
+
+[data-theme="dark"] {
+  --bg: #09090B;
+  --bg-subtle: #111114;
+  --bg-panel: #131316;
+  --bg-stage: #151519;
+  --bg-hover: #1C1C22;
+  --bg-rail: #0D0D10;
+
+  --ink: #F4F4F6;
+  --ink-2: #C7C7D1;
+  --ink-3: #858593;
+  --ink-4: #52525E;
+
+  --cta-bg: #F4F4F6;
+  --cta-hover: #FFFFFF;
+  --cta-fg: #09090B;
+
+  --line: rgba(255, 255, 255, 0.085);
+  --line-2: rgba(255, 255, 255, 0.17);
+
+  --ok: #34D399;
+  --ok-bar: #10B981;
+  --ok-soft: rgba(52, 211, 153, 0.13);
+
+  --warn: #FBBF24;
+  --warn-bar: #F59E0B;
+  --warn-soft: rgba(251, 191, 36, 0.14);
+
+  --bad: #FB7185;
+  --bad-bar: #F43F5E;
+  --bad-soft: rgba(251, 113, 133, 0.14);
+
+  --blue: #60A5FA;
+  --blue-bar: #60A5FA;
+
+  --wf-think: #64748B;
+  --rain-bg: #16161A;
+  --rain-px: 235, 238, 248;
+  --dash-off: #27272C;
+  --dash-on: #E4E4E7;
+
+  --shadow-pop: 0 24px 60px rgba(0, 0, 0, 0.68), 0 0 0 1px rgba(255, 255, 255, 0.09);
+}
+
+[data-theme="warm"] {
+  --bg: #FAF7F2;
+  --bg-subtle: #F2EDE3;
+  --bg-panel: #F6F2E9;
+  --bg-stage: #EFE9DD;
+  --bg-hover: #E9E2D4;
+  --bg-rail: #F7F3EB;
+
+  --ink: #181613;
+  --ink-2: #4A443B;
+  --ink-3: #7A7164;
+  --ink-4: #A69C8E;
+
+  --cta-bg: #181613;
+  --cta-hover: #322D27;
+  --cta-fg: #FAF7F2;
+
+  --line: #E5DED1;
+  --line-2: #CFC6B5;
+
+  --rain-bg: #EDE7DB;
+  --rain-px: 38, 33, 27;
+  --dash-off: #DFD7C8;
+  --dash-on: #181613;
+}
+
+[data-texture="dots"] body { background-image: radial-gradient(var(--line-2) 0.85px, transparent 0.85px); background-size: 22px 22px; }
+[data-texture="paper"] body { background-image: linear-gradient(90deg, rgba(128,128,128,0.025) 1px, transparent 1px), linear-gradient(rgba(128,128,128,0.025) 1px, transparent 1px); background-size: 28px 28px; }
+[data-density="compact"] { --row-py: 10px; --gap: 16px; }
+[data-density="spacious"] { --row-py: 21px; --gap: 28px; }
+html[data-scale="90"] { font-size: 13.5px; }
+html[data-scale="100"] { font-size: 14.5px; }
+html[data-scale="110"] { font-size: 16px; }
+
+/* ==========================================================================
+   2. BASE
+   ========================================================================== */
+*, *::before, *::after { box-sizing: border-box; }
+html, body {
+  margin: 0; padding: 0; min-height: 100%;
+  font-family: var(--font-sans); color: var(--ink); background-color: var(--bg);
+  -webkit-font-smoothing: antialiased; line-height: 1.5;
+  transition: background-color var(--t-base) var(--ease), color var(--t-base) var(--ease);
+}
+button, input, select, textarea { font-family: inherit; font-size: inherit; color: inherit; }
+button { cursor: pointer; background: none; border: none; padding: 0; }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+.nowrap { white-space: nowrap; }
+
+/* ==========================================================================
+   3. HEADER (5 项清晰主导航：首页 / 对比 / 记录 / 供应商 / 偏好)
+   ========================================================================== */
+.site-header {
+  position: sticky; top: 0; z-index: 40; height: 56px;
+  background: color-mix(in srgb, var(--bg) 86%, transparent);
+  backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--line);
+}
+.header-inner {
+  max-width: var(--container); margin: 0 auto; height: 100%; padding: 0 var(--px);
+  display: flex; align-items: center; justify-content: space-between; gap: 20px;
+}
+.header-left { display: flex; align-items: center; gap: 12px; }
+.wordmark { display: inline-flex; align-items: baseline; gap: 8px; cursor: pointer; }
+.wordmark-en { font-weight: 700; font-size: 1.06rem; letter-spacing: -0.03em; }
+.wordmark-cn { font-weight: 400; font-size: 0.9rem; color: var(--ink-3); }
+
+.top-nav { position: relative; display: flex; align-items: center; gap: 28px; height: 100%; }
+.nav-link {
+  height: 100%; display: inline-flex; align-items: center; gap: 5px;
+  font-size: 0.9rem; font-weight: 500; color: var(--ink-3);
+  transition: color var(--t-fast) var(--ease);
+}
+.nav-link:hover { color: var(--ink); }
+.nav-link.active { color: var(--ink); font-weight: 600; }
+.nav-count { font-family: var(--font-mono); font-size: 0.71rem; color: var(--ink-4); }
+.nav-slider {
+  position: absolute; bottom: -1px; height: 2px; background: var(--ink);
+  transition: transform 260ms var(--ease), width 260ms var(--ease); pointer-events: none;
+}
+
+.header-right { display: flex; align-items: center; gap: 8px; }
+
+.btn-cta {
+  height: 36px; padding: 0 20px; border-radius: 999px;
+  background: var(--cta-bg); color: var(--cta-fg);
+  font-size: 0.87rem; font-weight: 600;
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  transition: transform var(--t-fast) var(--ease), background var(--t-fast) var(--ease), opacity var(--t-fast) var(--ease);
+  white-space: nowrap;
+}
+.btn-cta:hover:not(:disabled) { background: var(--cta-hover); transform: translateY(-1px); }
+.btn-cta:disabled { opacity: 0.45; cursor: not-allowed; }
+.btn-cta.lg { height: 42px; padding: 0 26px; font-size: 0.93rem; }
+
+.btn-line {
+  height: 32px; padding: 0 12px; border-radius: 7px;
+  border: 1px solid var(--line-2); color: var(--ink);
+  font-size: 0.81rem; font-weight: 500;
+  display: inline-flex; align-items: center; gap: 6px;
+  transition: all var(--t-fast) var(--ease); white-space: nowrap;
+}
+.btn-line:hover { background: var(--bg-hover); border-color: var(--ink-3); }
+
+.btn-quiet {
+  height: 29px; padding: 0 9px; border-radius: 6px;
+  color: var(--ink-2); font-size: 0.81rem; font-weight: 500;
+  display: inline-flex; align-items: center; gap: 5px;
+  transition: all var(--t-fast) var(--ease); white-space: nowrap;
+}
+.btn-quiet:hover { background: var(--bg-hover); color: var(--ink); }
+
+.btn-icon {
+  width: 32px; height: 32px; border-radius: 7px;
+  display: grid; place-items: center; color: var(--ink-2);
+  transition: all var(--t-fast) var(--ease);
+}
+.btn-icon:hover { background: var(--bg-hover); color: var(--ink); }
+.btn-icon.active { background: var(--bg-subtle); color: var(--ink); }
+
+.btn-danger-quiet { height: 28px; padding: 0 8px; border-radius: 6px; font-size: 0.8rem; color: var(--ink-4); transition: all var(--t-fast) var(--ease); }
+.btn-danger-quiet:hover { color: var(--bad); background: var(--bad-soft); }
+
+/* ==========================================================================
+   4. SHELL & LAYOUT
+   ========================================================================== */
+.workspace-layout { display: flex; min-height: calc(100vh - 56px); }
+.side-rail {
+  width: 0; overflow: hidden; border-right: 0 solid var(--line); background: var(--bg-rail);
+  transition: width var(--t-base) var(--ease), border-right-width var(--t-base) var(--ease); flex-shrink: 0;
+}
+.side-rail.open { width: 256px; border-right-width: 1px; }
+.rail-inner { width: 256px; padding: 20px 16px; display: flex; flex-direction: column; gap: 14px; }
+.rail-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 8px 9px; border-radius: 7px; cursor: pointer; transition: background var(--t-fast) var(--ease);
+}
+.rail-item:hover { background: var(--bg-hover); }
+.rail-item.active { background: var(--bg-subtle); }
+
+.main-canvas { flex: 1; min-width: 0; }
+.page-wrap { max-width: var(--container); margin: 0 auto; padding: 28px var(--px) 100px; }
+.view-panel { display: none; animation: fadeUp 210ms var(--ease); }
+.view-panel.active { display: block; }
+@keyframes fadeUp { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+
+/* ==========================================================================
+   5. HOME LAUNCHPAD (一打开眼前一亮：极简聚焦开测舞台 + 直截了当实力榜)
+   ========================================================================== */
+.launch-hero {
+  padding: 26px 0 38px;
+  border-bottom: 1px solid var(--line);
+  position: relative;
+}
+.hero-ambient {
+  position: absolute;
+  top: 0; right: 0; width: 340px; height: 150px;
+  pointer-events: none;
+  opacity: 0.55;
+}
+.launch-kicker {
+  display: inline-flex; align-items: center; gap: 8px;
+  font-size: 0.77rem; color: var(--ink-3); margin-bottom: 10px;
+}
+.launch-h1 {
+  font-size: 2.05rem;
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  line-height: 1.2;
+  margin: 0;
+}
+.launch-sub {
+  margin-top: 8px;
+  font-size: 0.92rem;
+  color: var(--ink-3);
+}
+
+/* Unified Command Launch Bar (一眼知道怎么用：选站 → 选模型 → 立即检测) */
+.launch-console {
+  margin-top: 24px;
+  border-radius: 14px;
+  border: 1px solid var(--line-2);
+  background: var(--bg-panel);
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.console-primary {
+  display: grid;
+  grid-template-columns: 1.35fr 1fr auto;
+  gap: 12px;
+  align-items: center;
+}
+@media (max-width: 820px) { .console-primary { grid-template-columns: 1fr; } }
+
+.picker-box {
+  height: 44px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--line-2);
+  background: var(--bg);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  transition: border-color var(--t-fast) var(--ease);
+}
+.picker-box:focus-within { border-color: var(--ink); }
+.picker-box select {
+  flex: 1; border: none; background: transparent; outline: none;
+  font-weight: 600; font-size: 0.9rem; cursor: pointer; min-width: 0;
+}
+.picker-label {
+  font-size: 0.74rem; color: var(--ink-3); font-weight: 500; white-space: nowrap;
+}
+
+.console-params {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.param-group { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.micro-k { font-size: 0.76rem; font-weight: 600; color: var(--ink-3); margin-right: 4px; }
+
+/* Quick Recent Relay Pills right below console */
+.quick-relays {
+  margin-top: 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.q-relay {
+  height: 30px; padding: 0 11px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--bg);
+  font-size: 0.79rem; color: var(--ink-2);
+  display: inline-flex; align-items: center; gap: 6px;
+  transition: all var(--t-fast) var(--ease);
+}
+.q-relay:hover { border-color: var(--ink-3); color: var(--ink); background: var(--bg-subtle); }
+.q-relay.active { border-color: var(--ink); color: var(--ink); background: var(--bg-subtle); font-weight: 600; }
+
+.seg { display: inline-flex; border: 1px solid var(--line-2); border-radius: 7px; overflow: hidden; background: var(--bg); }
+.seg-b {
+  height: 27px; padding: 0 9px; font-size: 0.77rem; font-weight: 500; color: var(--ink-2);
+  border-right: 1px solid var(--line); transition: all var(--t-fast) var(--ease); white-space: nowrap;
+}
+.seg-b:last-child { border-right: none; }
+.seg-b:hover { background: var(--bg-hover); color: var(--ink); }
+.seg-b.active { background: var(--cta-bg); color: var(--cta-fg); font-weight: 600; }
+
+.chk { display: inline-flex; align-items: center; gap: 5px; font-size: 0.77rem; color: var(--ink-2); cursor: pointer; }
+.chk input { accent-color: var(--ink); cursor: pointer; }
+
+/* ==========================================================================
+   6. HOME LEADERBOARD (简洁直截了当的中转站实力榜 + 一键重测/看报告)
+   ========================================================================== */
+.home-board { margin-top: 34px; }
+.board-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 14px; margin-bottom: 14px; flex-wrap: wrap;
+}
+.board-title { display: inline-flex; align-items: baseline; gap: 10px; }
+.board-title strong { font-size: 1.02rem; font-weight: 700; letter-spacing: -0.02em; }
+.board-title span { font-size: 0.78rem; color: var(--ink-3); }
+
+.rank-row {
+  display: grid;
+  grid-template-columns: 44px 240px 1fr 170px 96px 128px;
+  align-items: center;
+  gap: 16px;
+  padding: 13px 10px;
+  border-top: 1px solid var(--line);
+  transition: background var(--t-fast) var(--ease);
+  cursor: pointer;
+}
+.rank-row:last-child { border-bottom: 1px solid var(--line); }
+.rank-row:hover { background: var(--bg-subtle); }
+@media (max-width: 960px) {
+  .rank-row { grid-template-columns: 34px 1fr 90px auto; gap: 10px; }
+  .rank-bar-col, .rank-sub-col { display: none; }
+}
+.rank-num { font-family: var(--font-mono); font-size: 1.25rem; font-weight: 300; color: var(--ink-3); }
+.rank-row.r1 .rank-num { color: var(--ink); font-weight: 700; }
+.rank-who { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.rank-bar-col { display: flex; align-items: center; }
+.rank-track { flex: 1; height: 5px; background: var(--bg-subtle); border-radius: 99px; overflow: hidden; }
+.rank-fill { height: 100%; border-radius: 99px; transition: width 360ms var(--ease); }
+.rank-sub-col { font-family: var(--font-mono); font-size: 0.76rem; color: var(--ink-3); text-align: right; white-space: nowrap; }
+.rank-score { font-family: var(--font-mono); font-size: 0.96rem; font-weight: 700; text-align: right; white-space: nowrap; }
+.rank-acts { display: flex; justify-content: flex-end; gap: 4px; }
+
+/* ==========================================================================
+   7. PIXEL-RAIN LIVE SAMPLING DECK (lm.ikale.io 3 栏实时像素雨动效)
+   ========================================================================== */
+.sampling-deck {
+  display: none;
+  margin-top: 22px;
+}
+.sampling-deck.active { display: block; animation: fadeUp 220ms var(--ease); }
+.deck-bar {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 10px 14px; border-radius: 10px; background: var(--bg-panel); border: 1px solid var(--line);
+  margin-bottom: 14px; gap: 12px; flex-wrap: wrap;
+}
+.sample-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+@media (max-width: 900px) { .sample-grid { grid-template-columns: 1fr; } }
+
+.sample-box {
+  border-radius: 12px; background: var(--bg-panel); border: 1px solid var(--line);
+  padding: 14px 16px; display: flex; flex-direction: column; gap: 10px;
+}
+.sample-box.done { border-color: color-mix(in srgb, var(--ok) 35%, var(--line)); }
+.sample-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.req-pill {
+  display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 6px;
+  font-size: 0.74rem; font-weight: 600; background: var(--warn-soft); color: var(--warn);
+}
+.req-pill.done { background: var(--ok-soft); color: var(--ok); }
+.spin-sm { width: 11px; height: 11px; border: 1.7px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: spin 0.7s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.led-bar { display: grid; grid-template-columns: repeat(22, 1fr); gap: 3px; height: 3.5px; }
+.led-seg { border-radius: 1px; background: var(--dash-off); transition: background 140ms ease; }
+.led-seg.lit { background: var(--dash-on); }
+.led-seg.head { background: var(--warn-bar); }
+.led-seg.ok { background: var(--ok-bar); }
+
+.sample-prompt-box {
+  font-size: 0.77rem; color: var(--ink-2); line-height: 1.5;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+}
+.rain-viewport {
+  position: relative; height: 148px; border-radius: 9px;
+  background: var(--rain-bg); border: 1px solid var(--line); overflow: hidden;
+}
+.rain-viewport canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.rain-overlay-text {
+  position: relative; z-index: 2; padding: 10px 12px; font-family: var(--font-mono);
+  font-size: 0.75rem; line-height: 1.55; color: var(--ink-2); word-break: break-word; height: 100%; overflow: hidden;
+}
+.rain-foot { display: flex; align-items: center; justify-content: space-between; font-size: 0.75rem; color: var(--ink-3); }
+
+/* ==========================================================================
+   8. SINGLE-RECORD REPORT DETAIL VIEW (单次独立体检报告 · 不混入其他中转站!)
+   ========================================================================== */
+.report-crumb {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 14px; padding-bottom: 18px; border-bottom: 1px solid var(--line); flex-wrap: wrap;
+}
+.report-meta-strip {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  border-bottom: 1px solid var(--line);
+  padding: 20px 0;
+}
+@media (max-width: 820px) { .report-meta-strip { grid-template-columns: repeat(2, 1fr); gap: 16px; } }
+.rm-cell { padding-right: 22px; }
+.rm-cell + .rm-cell { border-left: 1px solid var(--line); padding-left: 22px; }
+@media (max-width: 820px) { .rm-cell + .rm-cell { border-left: none; padding-left: 0; } }
+.rm-lbl { font-size: 0.74rem; color: var(--ink-3); font-weight: 600; }
+.rm-val { font-family: var(--font-mono); font-size: 1.65rem; font-weight: 700; letter-spacing: -0.03em; margin-top: 4px; }
+.rm-sub { font-size: 0.76rem; color: var(--ink-3); margin-top: 3px; display: flex; align-items: center; gap: 8px; }
+
+/* Dubias Stage inside Single Report */
+.sample-pills-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 14px; }
+@media (max-width: 780px) { .sample-pills-row { grid-template-columns: 1fr; } }
+.sample-pill-btn {
+  height: 38px; padding: 0 14px; border-radius: 9px; background: var(--bg-panel); border: 1px solid var(--line);
+  display: flex; align-items: center; justify-content: space-between; font-size: 0.81rem; color: var(--ink-2);
+  transition: all var(--t-fast) var(--ease);
+}
+.sample-pill-btn:hover, .sample-pill-btn.open { border-color: var(--ink); color: var(--ink); }
+.sample-expand-drawer {
+  display: none; margin-bottom: 14px; padding: 14px 16px; border-radius: 10px;
+  background: var(--bg-panel); border: 1px solid var(--line); font-size: 0.8rem;
+}
+.sample-expand-drawer.open { display: block; animation: fadeUp 160ms var(--ease); }
+
+.dubias-hero {
+  border-radius: 12px; background: var(--bg-panel); border: 1px solid var(--line);
+  padding: 22px 26px; display: flex; align-items: center; justify-content: space-between; gap: 24px; flex-wrap: wrap;
+}
+.dubias-hero.spoof { border-color: color-mix(in srgb, var(--bad) 38%, var(--line)); }
+.dh-label { font-size: 0.75rem; color: var(--ink-3); margin-bottom: 5px; display: flex; align-items: center; gap: 8px; }
+.dh-model { font-size: 1.65rem; font-weight: 700; letter-spacing: -0.03em; line-height: 1.15; }
+.dh-family { font-size: 0.82rem; color: var(--ink-3); margin-top: 4px; }
+.pixel-brand-canvas { width: 56px; height: 56px; image-rendering: pixelated; flex-shrink: 0; }
+.dh-right { display: flex; align-items: center; gap: 22px; margin-left: auto; }
+.fp-mosaic-canvas { width: 72px; height: 72px; border-radius: 8px; image-rendering: pixelated; border: 1px solid var(--line); flex-shrink: 0; }
+.dh-pct { font-family: var(--font-mono); font-size: 2.05rem; font-weight: 700; letter-spacing: -0.03em; line-height: 1.05; text-align: right; }
+.dh-pct-sub { font-size: 0.75rem; color: var(--ink-3); margin-top: 4px; text-align: right; }
+
+.cand-board { margin-top: 14px; border-radius: 12px; background: var(--bg-panel); border: 1px solid var(--line); overflow: hidden; }
+.cand-row {
+  display: grid; grid-template-columns: 42px 1.4fr 110px 1.2fr 68px; align-items: center; gap: 14px;
+  padding: 11px 20px; border-bottom: 1px solid var(--line); font-size: 0.84rem;
+}
+.cand-row:last-child { border-bottom: none; }
+.cand-row:hover { background: var(--bg-hover); }
+.cand-idx { font-family: var(--font-mono); font-size: 0.78rem; color: var(--ink-4); }
+.cand-name { font-family: var(--font-mono); font-weight: 500; }
+.cand-row.top1 .cand-name { font-weight: 700; color: var(--ink); }
+.cand-fam { font-size: 0.78rem; color: var(--ink-3); }
+.cand-bar-track { height: 4px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.cand-bar-fill { height: 100%; border-radius: 99px; background: var(--blue-bar); }
+.cand-bar-fill.bad { background: var(--bad-bar); }
+.cand-pct { font-family: var(--font-mono); font-size: 0.82rem; text-align: right; color: var(--ink-2); }
+.cand-row.top1 .cand-pct { font-weight: 700; color: var(--ink); }
+.cand-more-row { padding: 10px 20px; font-size: 0.8rem; color: var(--blue); display: flex; align-items: center; justify-content: space-between; }
+
+/* Single Report 2D + 3D Pelican Duo */
+.pelican-duo { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-top: 14px; }
+@media (max-width: 780px) { .pelican-duo { grid-template-columns: 1fr; } }
+
+/* ==========================================================================
+   9. DEDICATED COMPARE PAGE & SHARED TABLES / PELICANS
+   ========================================================================== */
+.sec-block { margin-top: 32px; }
+.sec-bar { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 12px; flex-wrap: wrap; }
+.sec-title { font-size: 0.82rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--ink-3); display: inline-flex; align-items: center; gap: 10px; }
+
+.ch-chip {
+  display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 10px;
+  border-radius: 7px; border: 1px solid var(--line-2); background: var(--bg);
+  font-size: 0.81rem; transition: all var(--t-fast) var(--ease); cursor: pointer;
+}
+.ch-chip.active { border-color: var(--ink); background: var(--bg-subtle); font-weight: 600; }
+.ch-chip:not(.active) { opacity: 0.45; border-style: dashed; }
+
+.bench-wrap { overflow-x: auto; }
+.bench-table { width: 100%; border-collapse: collapse; }
+.bench-table thead th {
+  text-align: left; font-size: 0.73rem; font-weight: 600; color: var(--ink-3);
+  padding: 10px 12px 10px 0; border-bottom: 1px solid var(--line-2); white-space: nowrap;
+}
+.bench-table thead th:last-child { text-align: right; padding-right: 0; }
+.b-row { border-bottom: 1px solid var(--line); transition: background var(--t-fast) var(--ease); cursor: pointer; }
+.b-row:hover { background: var(--bg-subtle); }
+.b-row td { padding: var(--row-py) 14px var(--row-py) 0; vertical-align: middle; }
+.b-row td:last-child { text-align: right; padding-right: 0; }
+
+.sp-fast { color: var(--ok); }
+.sp-mid  { color: var(--warn); }
+.sp-slow { color: var(--bad); }
+
+.wf-wrap { display: flex; flex-direction: column; gap: 6px; min-width: 210px; }
+.wf-nums { display: flex; align-items: baseline; justify-content: space-between; font-size: 0.82rem; gap: 8px; }
+.wf-bar { height: 6px; background: var(--bg-subtle); display: flex; overflow: hidden; border-radius: 2px; }
+.wf-p1, .wf-p2, .wf-p3 { height: 100%; }
+.wf-p2 { background: var(--wf-think); }
+
+.fp-mini-mosaic { width: 24px; height: 24px; border-radius: 4px; image-rendering: pixelated; border: 1px solid var(--line); flex-shrink: 0; }
+.status-dual { display: inline-flex; align-items: center; gap: 6px; font-size: 0.82rem; font-weight: 600; white-space: nowrap; }
+.status-dual.ok { color: var(--ok); }
+.status-dual.warn { color: var(--warn); }
+.status-dual.bad { color: var(--bad); }
+.s-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex-shrink: 0; }
+.tag-m { font-size: 0.71rem; font-family: var(--font-mono); color: var(--ink-3); padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px; white-space: nowrap; }
+.spark { display: inline-flex; align-items: flex-end; gap: 2px; height: 15px; }
+.sp-b { width: 2px; border-radius: 1px; }
+
+.gallery { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--gap); margin-top: 14px; }
+@media (max-width: 980px) { .gallery { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 680px) { .gallery { grid-template-columns: 1fr; } }
+
+.exhibit { display: flex; flex-direction: column; gap: 9px; }
+.mat {
+  height: 260px; background: var(--bg-stage); border: 1px solid var(--line); border-radius: 10px;
+  position: relative; display: grid; place-items: center; overflow: hidden; transition: border-color var(--t-fast) var(--ease);
+}
+.mat:hover { border-color: var(--ink-3); }
+.mat svg { width: 90%; height: 90%; max-height: 230px; }
+.mat canvas { width: 100%; height: 100%; cursor: grab; }
+.mat canvas:active { cursor: grabbing; }
+.mat-tools { position: absolute; top: 10px; right: 10px; display: flex; gap: 5px; opacity: 0; transition: opacity var(--t-fast) var(--ease); }
+.mat:hover .mat-tools, .mat:focus-within .mat-tools { opacity: 1; }
+.mat-btn {
+  height: 28px; min-width: 28px; padding: 0 7px; border-radius: 6px;
+  background: color-mix(in srgb, var(--bg) 90%, transparent); border: 1px solid var(--line-2);
+  color: var(--ink); font-size: 0.72rem; font-weight: 600; display: inline-grid; place-items: center; backdrop-filter: blur(8px);
+}
+.mat-btn:hover { background: var(--cta-bg); color: var(--cta-fg); border-color: var(--cta-bg); }
+.mat-corner {
+  position: absolute; bottom: 9px; left: 10px; font-family: var(--font-mono); font-size: 0.7rem;
+  color: var(--ink-3); background: color-mix(in srgb, var(--bg) 84%, transparent); padding: 2px 6px; border-radius: 4px;
+}
+
+/* ==========================================================================
+   10. MODALS (Supplier + Smart Paste/Base64 + Lightbox + Settings)
+   ========================================================================== */
+.supplier-modal {
+  width: 100%; max-width: 790px; max-height: 92vh; overflow-y: auto;
+  background: var(--bg); border: 1px solid var(--line-2); border-radius: 14px;
+  box-shadow: var(--shadow-pop); animation: popIn 200ms var(--ease);
+}
+.sup-topbar { padding: 15px 24px; border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; }
+.sup-crumb { display: flex; align-items: center; gap: 10px; font-size: 0.92rem; }
+.sup-crumb-back { color: var(--ink-3); display: inline-flex; align-items: center; gap: 4px; }
+.sup-crumb-back:hover { color: var(--ink); }
+
+.smart-paste-band {
+  margin: 18px 28px 0; padding: 12px 14px; border-radius: 10px;
+  border: 1px dashed var(--line-2); background: var(--bg-subtle); display: flex; flex-direction: column; gap: 8px;
+}
+.smart-paste-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.smart-paste-title { font-size: 0.8rem; font-weight: 600; color: var(--ink); display: inline-flex; align-items: center; gap: 6px; }
+.smart-textarea {
+  width: 100%; min-height: 54px; padding: 8px 10px; border-radius: 7px; border: 1px solid var(--line-2);
+  background: var(--bg); color: var(--ink); font-family: var(--font-mono); font-size: 0.77rem; resize: vertical;
+}
+.smart-textarea:focus { outline: none; border-color: var(--ink); }
+.parsed-pills { display: none; flex-wrap: wrap; gap: 6px; font-size: 0.74rem; }
+.parsed-pills.open { display: flex; animation: fadeUp 160ms var(--ease); }
+
+.sup-body { padding: 18px 28px 14px; display: flex; flex-direction: column; gap: 16px; }
+.form-row { display: grid; grid-template-columns: 82px 1fr; gap: 16px; align-items: start; }
+@media (max-width: 620px) { .form-row { grid-template-columns: 1fr; gap: 6px; } }
+.form-lbl { text-align: right; font-size: 0.84rem; font-weight: 500; color: var(--ink-2); padding-top: 8px; }
+@media (max-width: 620px) { .form-lbl { text-align: left; padding-top: 0; } }
+.form-col { display: flex; flex-direction: column; gap: 9px; min-width: 0; }
+
+.input, .select {
+  width: 100%; height: 36px; padding: 0 12px; border-radius: 8px;
+  border: 1px solid var(--line-2); background: var(--bg-subtle); color: var(--ink);
+}
+.input:focus, .select:focus { outline: none; border-color: var(--ink); background: var(--bg); }
+.input.error { border-color: var(--bad); }
+
+.inline-bar { display: flex; align-items: center; gap: 8px; }
+.icon-preview-box { width: 36px; height: 36px; border-radius: 9px; border: 1px solid var(--line-2); background: var(--bg-subtle); display: grid; place-items: center; flex-shrink: 0; overflow: hidden; }
+.icon-preview-box img { width: 22px; height: 22px; object-fit: contain; }
+.icon-tray { display: none; padding: 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg-subtle); gap: 8px; flex-wrap: wrap; }
+.icon-tray.open { display: flex; animation: fadeUp 160ms var(--ease); }
+.icon-opt { height: 34px; padding: 0 10px; border-radius: 7px; border: 1px solid var(--line-2); background: var(--bg); display: inline-flex; align-items: center; gap: 6px; font-size: 0.78rem; color: var(--ink-2); }
+.icon-opt:hover, .icon-opt.active { border-color: var(--ink); color: var(--ink); background: var(--bg-hover); }
+
+.fetched-tray { display: none; border: 1px solid var(--line-2); border-radius: 9px; padding: 12px; background: var(--bg-subtle); flex-direction: column; gap: 10px; }
+.fetched-tray.open { display: flex; animation: fadeUp 180ms var(--ease); }
+.fetched-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.fetched-chips { display: flex; flex-wrap: wrap; gap: 6px; max-height: 150px; overflow-y: auto; }
+.model-pick-chip { height: 28px; padding: 0 9px; border-radius: 6px; border: 1px solid var(--line-2); background: var(--bg); font-family: var(--font-mono); font-size: 0.75rem; color: var(--ink-2); display: inline-flex; align-items: center; gap: 5px; }
+.model-pick-chip:hover { border-color: var(--ink); color: var(--ink); }
+.model-pick-chip.picked { background: var(--cta-bg); color: var(--cta-fg); border-color: var(--cta-bg); }
+
+.probe-res-strip { display: none; flex-wrap: wrap; gap: 6px; font-size: 0.76rem; }
+.probe-res-strip.open { display: flex; animation: fadeUp 160ms var(--ease); }
+.p-badge { padding: 3px 8px; border-radius: 5px; font-family: var(--font-mono); border: 1px solid var(--line); background: var(--bg-subtle); display: inline-flex; align-items: center; gap: 5px; }
+.p-badge.ok { color: var(--ok); background: var(--ok-soft); border-color: transparent; }
+.p-badge.warn { color: var(--warn); background: var(--warn-soft); border-color: transparent; }
+.p-badge.bad { color: var(--bad); background: var(--bad-soft); border-color: transparent; }
+
+.disclosure-btn { display: inline-flex; align-items: center; gap: 6px; font-size: 0.83rem; font-weight: 500; color: var(--ink-2); padding: 4px 0; }
+.disclosure-btn svg { transition: transform 180ms var(--ease); }
+.disclosure-btn.open svg { transform: rotate(90deg); }
+.disclosure-body { display: none; padding: 12px 14px; border-left: 2px solid var(--line-2); margin: 6px 0 4px 4px; flex-direction: column; gap: 10px; }
+.disclosure-body.open { display: flex; animation: fadeUp 160ms var(--ease); }
+.sup-foot { padding: 14px 24px; border-top: 1px solid var(--line); display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+
+.modal-mask { position: fixed; inset: 0; background: rgba(9, 9, 11, 0.56); backdrop-filter: blur(5px); z-index: 100; display: none; place-items: center; padding: 20px; }
+.modal-mask.open { display: grid; animation: fadeM 160ms var(--ease); }
+@keyframes fadeM { from { opacity: 0; } to { opacity: 1; } }
+@keyframes popIn { from { opacity: 0; transform: scale(0.97) translateY(6px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+.modal-panel { width: 100%; max-width: 540px; max-height: 90vh; overflow-y: auto; background: var(--bg); border: 1px solid var(--line-2); border-radius: 14px; box-shadow: var(--shadow-pop); padding: 22px 24px; animation: popIn 200ms var(--ease); }
+.modal-panel.wide { max-width: 980px; }
+.modal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 14px; border-bottom: 1px solid var(--line); margin-bottom: 16px; }
+.modal-foot { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); display: flex; justify-content: flex-end; gap: 8px; }
+
+.lb-stage { height: 450px; background: var(--bg-stage); border: 1px solid var(--line); border-radius: 10px; position: relative; overflow: hidden; display: grid; place-items: center; user-select: none; }
+.lb-stage.checker { background-image: linear-gradient(45deg, var(--line) 25%, transparent 25%), linear-gradient(-45deg, var(--line) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, var(--line) 75%), linear-gradient(-45deg, transparent 75%, var(--line) 75%); background-size: 20px 20px; background-position: 0 0, 0 10px, 10px -10px, -10px 0px; }
+.curtain-layer { position: absolute; inset: 0; display: grid; place-items: center; }
+.curtain-layer svg { width: 78%; height: 78%; }
+.curtain-handle { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--ink); cursor: ew-resize; z-index: 5; }
+.curtain-knob { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 34px; height: 34px; border-radius: 50%; background: var(--cta-bg); color: var(--cta-fg); font-size: 0.78rem; font-weight: 700; display: grid; place-items: center; box-shadow: var(--shadow-pop); }
+.code-pre { background: var(--bg-subtle); border: 1px solid var(--line); border-radius: 8px; padding: 14px; font-family: var(--font-mono); font-size: 0.78rem; max-height: 400px; overflow: auto; white-space: pre-wrap; word-break: break-all; }
+
+.editorial-footer { margin-top: 52px; padding-top: 16px; border-top: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; font-size: 0.77rem; color: var(--ink-3); }
+.live-pill { display: inline-flex; align-items: center; gap: 7px; color: var(--ink-2); }
+.live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
+.kv { display: flex; justify-content: space-between; font-size: 0.81rem; padding: 5px 0; border-bottom: 1px dashed var(--line); }
+.kv:last-child { border-bottom: none; }
+
+.pref-layout { display: grid; grid-template-columns: 1.35fr 1fr; gap: 48px; align-items: start; }
+@media (max-width: 960px) { .pref-layout { grid-template-columns: 1fr; gap: 28px; } }
+.swatch-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 10px; }
+.swatch { border: 1.5px solid var(--line-2); border-radius: 10px; padding: 9px; text-align: left; background: var(--bg); transition: all var(--t-fast) var(--ease); }
+.swatch:hover { border-color: var(--ink-3); }
+.swatch.active { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+.thumb-mini { height: 62px; border-radius: 6px; border: 1px solid rgba(128,128,128,0.16); padding: 8px; display: flex; flex-direction: column; justify-content: space-between; margin-bottom: 8px; }
+
+#tooltip { position: fixed; z-index: 9999; pointer-events: none; padding: 6px 10px; border-radius: 7px; background: var(--cta-bg); color: var(--cta-fg); font-size: 0.76rem; font-weight: 500; line-height: 1.4; max-width: 270px; box-shadow: var(--shadow-pop); opacity: 0; transform: translateY(3px); transition: opacity 150ms var(--ease), transform 150ms var(--ease); }
+#tooltip.show { opacity: 1; transform: translateY(0); }
+
+#toasts { position: fixed; top: 70px; right: 26px; z-index: 200; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+.toast-item { padding: 9px 14px; border-radius: 9px; background: var(--bg); border: 1px solid var(--line-2); box-shadow: var(--shadow-pop); font-size: 0.83rem; font-weight: 500; display: flex; align-items: center; gap: 8px; animation: fadeUp 180ms var(--ease); }
+</style>
+</head>
+<body>
+
+<!-- ==================== HEADER (5 项清晰主导航) ==================== -->
+<header class="site-header">
+  <div class="header-inner">
+    <div class="header-left">
+      <button class="btn-icon" id="railBtn" onclick="toggleRail()" data-tip="展开或收起左侧快捷中转站列表" aria-label="快捷中转站">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg>
+      </button>
+      <div class="wordmark" onclick="switchView('home')" data-tip="返回首页">
+        <span class="wordmark-en">ModelLens</span>
+        <span class="wordmark-cn">镜测</span>
+      </div>
+    </div>
+
+    <nav class="top-nav" id="topNav" aria-label="主导航">
+      <button class="nav-link active" data-view="home" onclick="switchView('home')" data-tip="快速发起单站检测 + 查看中转站实力排行">首页</button>
+      <button class="nav-link" data-view="compare" onclick="switchView('compare')" data-tip="专门的多中转站同台横向对比页（速度、指纹、鹈鹕卷帘对比）">对比</button>
+      <button class="nav-link" data-view="history" onclick="switchView('history')" data-tip="每次单站检测的历史记录，点击即进入完整独立报告页">记录 <span class="nav-count" id="navHistCount">4</span></button>
+      <button class="nav-link" data-view="channels" onclick="switchView('channels')" data-tip="管理中转站接口、协议与 API 密钥（支持粘贴/Base64解码）">供应商 <span class="nav-count" id="navChCount">4</span></button>
+      <button class="nav-link" data-view="settings" onclick="switchView('settings')" data-tip="主题、材质、字号密度与本地目录隔离设置">偏好</button>
+      <div class="nav-slider" id="navSlider"></div>
+    </nav>
+
+    <div class="header-right">
+      <button class="btn-icon" onclick="cycleTheme()" data-tip="快捷切换主题（画报纯白 / 暗房极黑 / 博物暖纸）" aria-label="切换主题">
+        <svg id="themeIcon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+      </button>
+      <button class="btn-line" onclick="openSupplierModal()" data-tip="粘贴文本/Base64 或手动添加新的中转站">+ 添加中转站</button>
+    </div>
+  </div>
+</header>
+
+<div class="workspace-layout">
+  <aside class="side-rail" id="sideRail">
+    <div class="rail-inner">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <span style="font-size:0.74rem;font-weight:700;letter-spacing:0.05em;color:var(--ink-3);">已存中转站</span>
+        <button class="btn-quiet" style="height:24px;font-size:0.75rem;" onclick="openSupplierModal()">+ 添加</button>
+      </div>
+      <div id="railList" style="display:flex;flex-direction:column;gap:4px;"></div>
+      <div style="border-top:1px solid var(--line);padding-top:14px;font-size:0.75rem;color:var(--ink-3);display:flex;flex-direction:column;gap:6px;">
+        <div class="live-pill"><span class="live-dot"></span><span class="mono">127.0.0.1:8080</span></div>
+        <div>Dubias 指纹库 · 89 模型</div>
+        <div>纯 HTTP 直连 · 数据不出本机</div>
+      </div>
+    </div>
+  </aside>
+
+  <main class="main-canvas">
+    <div class="page-wrap">
+
+      <!-- ==================== VIEW 1: HOME (极简一屏开测舞台 + 简洁实力榜) ==================== -->
+      <section class="view-panel active" id="view-home">
+        <div class="launch-hero">
+          <canvas class="hero-ambient" id="heroAmbient" width="340" height="150"></canvas>
+          <div class="launch-kicker">
+            <span class="live-dot"></span>
+            <span>本地直连 · 无需公网暴露 · 零人机验证</span>
+          </div>
+          <h1 class="launch-h1">选定中转站，一键验明真身与速度</h1>
+          <div class="launch-sub">直连检测 GPT 等接口的真实模型指纹、首字吞吐、真假流式与 2D/3D 鹈鹕表现。</div>
+
+          <!-- 一眼就懂的开测控制台 -->
+          <div class="launch-console">
+            <div class="console-primary">
+              <div class="picker-box" data-tip="选择你要检测的已有中转站，或点下方直接添加新站">
+                <span class="picker-label">中转站</span>
+                <span id="homeBrandSlot" style="display:grid;place-items:center;"></span>
+                <select id="homeChSelect" onchange="onHomeChannelChange(this.value)"></select>
+              </div>
+              <div class="picker-box" data-tip="选择该中转站要实测的模型 ID">
+                <span class="picker-label">模型</span>
+                <select id="homeModelSelect" class="mono" onchange="onHomeModelChange(this.value)"></select>
+              </div>
+              <button class="btn-cta lg" id="homeRunBtn" onclick="startSingleAudit()" data-tip="立即向选定中转站发起直连检测，完成后自动打开本次独立完整报告">
+                立即检测
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>
+              </button>
+            </div>
+
+            <div class="console-params">
+              <div class="param-group">
+                <div style="display:inline-flex;align-items:center;">
+                  <span class="micro-k">思考强度</span>
+                  <div class="seg" id="effortSeg">
+                    <button class="seg-b" onclick="setEffort('default',this)" data-tip="不传思考参数">默认</button>
+                    <button class="seg-b" onclick="setEffort('off',this)" data-tip="关闭思考">关</button>
+                    <button class="seg-b" onclick="setEffort('low',this)" data-tip="低档思考">低</button>
+                    <button class="seg-b" onclick="setEffort('medium',this)" data-tip="中档思考">中</button>
+                    <button class="seg-b active" onclick="setEffort('high',this)" data-tip="高档深度推理">高</button>
+                    <button class="seg-b" onclick="setEffort('xhigh',this)" data-tip="最高档推理">极高</button>
+                  </div>
+                </div>
+                <div style="display:inline-flex;align-items:center;">
+                  <span class="micro-k">指纹</span>
+                  <div class="seg">
+                    <button class="seg-b" onclick="setOpt('fpRounds',1,this)">1轮</button>
+                    <button class="seg-b" onclick="setOpt('fpRounds',2,this)">2轮</button>
+                    <button class="seg-b active" onclick="setOpt('fpRounds',3,this)" data-tip="默认 3 轮交叉验证">3轮</button>
+                  </div>
+                </div>
+                <div style="display:inline-flex;align-items:center;">
+                  <span class="micro-k">鹈鹕</span>
+                  <div class="seg">
+                    <button class="seg-b" onclick="setOpt('pelicanMode','2d',this)">2D</button>
+                    <button class="seg-b" onclick="setOpt('pelicanMode','3d',this)">3D</button>
+                    <button class="seg-b active" onclick="setOpt('pelicanMode','both',this)">2D+3D</button>
+                  </div>
+                </div>
+              </div>
+              <div class="param-group">
+                <label class="chk" data-tip="指纹采样默认固定低思考，防止高推理干扰第一反应数字分布">
+                  <input type="checkbox" checked onchange="state.opts.fpForceLow=this.checked" /> 指纹低思考
+                </label>
+                <label class="chk" data-tip="同时核验返回 usage 的分词器一致性">
+                  <input type="checkbox" checked onchange="state.opts.tokenizer=this.checked" /> 分词器核验
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <!-- 快捷切换历史/常用中转站 -->
+          <div class="quick-relays" id="quickRelays"></div>
+
+          <!-- 3-Column Pixel-Rain Live Sampling Deck (点击「立即检测」后就地丝滑展开！) -->
+          <div class="sampling-deck" id="samplingDeck">
+            <div class="deck-bar">
+              <div style="display:flex;align-items:center;gap:10px;" class="mono">
+                <span class="req-pill" id="deckPill"><span class="spin-sm"></span>取样中…</span>
+                <span id="deckTarget" style="font-size:0.83rem;"></span>
+              </div>
+              <div style="display:flex;align-items:center;gap:12px;">
+                <span class="mono" style="font-size:0.8rem;color:var(--ink-3);" id="deckClock">0.0s</span>
+                <button class="btn-line" style="height:28px;font-size:0.78rem;" onclick="cancelAudit()">停止</button>
+              </div>
+            </div>
+            <div class="sample-grid" id="sampleGrid"></div>
+          </div>
+        </div>
+
+        <!-- 简洁直截了当的中转站实力榜 -->
+        <section class="home-board">
+          <div class="board-head">
+            <div class="board-title">
+              <strong>中转站实力榜</strong>
+              <span id="boardSub">基于各站最近一次完整实测 · 点击看完整报告或一键重测</span>
+            </div>
+            <div class="seg" id="rankDimSeg">
+              <button class="seg-b active" onclick="setRankDim('composite',this)" data-tip="综合保真度、首字延迟与吐字吞吐排名">综合榜</button>
+              <button class="seg-b" onclick="setRankDim('fp',this)" data-tip="按模型真身保真度百分比排名">保真度</button>
+              <button class="seg-b" onclick="setRankDim('ttft',this)" data-tip="按首字延迟从快到慢排名">首字速度</button>
+              <button class="seg-b" onclick="setRankDim('tps',this)" data-tip="按每秒吐字速度 (t/s) 排名">吐字吞吐</button>
+            </div>
+          </div>
+          <div id="rankList"></div>
+        </section>
+
+        <footer class="editorial-footer">
+          <div class="live-pill">
+            <span class="live-dot"></span>
+            <span>本地引擎 · <span class="mono">127.0.0.1:8080</span></span>
+            <span style="color:var(--ink-4);">·</span>
+            <span>Dubias Go SDK (89 模型)</span>
+          </div>
+          <div>需要多站同台 PK？前往顶部 <strong>「对比」</strong> 独立页面</div>
+        </footer>
+      </section>
+
+      <!-- ==================== VIEW: SINGLE RECORD REPORT DETAIL (单站独立完整报告!) ==================== -->
+      <section class="view-panel" id="view-report">
+        <div class="report-crumb">
+          <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+            <button class="btn-line" style="height:30px;" id="reportBackBtn" onclick="goBackFromReport()" data-tip="返回上一页">← 返回</button>
+            <span id="repIcon"></span>
+            <strong style="font-size:1.08rem;" id="repTitle">极速中转 Alpha</strong>
+            <span class="tag-m" id="repProto">OpenAI Responses</span>
+            <span class="mono" style="font-size:0.82rem;color:var(--ink-3);" id="repModel">gpt-5.4</span>
+            <span style="font-size:0.78rem;color:var(--ink-4);" id="repTime">今天 22:18</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;">
+            <button class="btn-quiet" onclick="exportCurrentReport()" data-tip="导出本条单站检测报告 (JSON)">导出报告</button>
+            <button class="btn-cta" style="height:32px;padding:0 16px;font-size:0.82rem;" id="repRetestBtn" onclick="retestCurrentReport()" data-tip="重新对这个中转站跑一次完整体检">↻ 重新检测此站</button>
+          </div>
+        </div>
+
+        <!-- Single-Station Color-Coded Speed & Verdict Strip -->
+        <div class="report-meta-strip" id="repMetrics"></div>
+
+        <!-- Dubias 3-Round Fingerprint Result Stage (ONLY THIS STATION!) -->
+        <div class="sec-block">
+          <div class="sec-bar">
+            <div class="sec-title"><span>01 · 模型指纹判定（Dubias 3 轮）</span></div>
+            <span class="mono" style="font-size:0.76rem;color:var(--ink-3);" id="repUrlSub"></span>
+          </div>
+          <div class="sample-pills-row" id="repSamplePills"></div>
+          <div class="sample-expand-drawer" id="repSampleDrawer"></div>
+          <div class="dubias-hero" id="repDubiasHero"></div>
+          <div class="cand-board" id="repCandBoard"></div>
+        </div>
+
+        <!-- Single-Station 2D & 3D Pelican Visuals -->
+        <div class="sec-block" style="margin-top:38px;">
+          <div class="sec-bar">
+            <div class="sec-title"><span>02 · 鹈鹕骑车实测画面（2D 矢量 & 3D 立体）</span></div>
+            <span style="font-size:0.77rem;color:var(--ink-3);">点击 2D 可放大查看源码；3D 可直接按住拖拽 360° 旋转</span>
+          </div>
+          <div class="pelican-duo" id="repPelicanDuo"></div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 2: COMPARE (独立多中转站横向对比页!) ==================== -->
+      <section class="view-panel" id="view-compare">
+        <div class="sec-bar" style="padding-bottom:14px;border-bottom:1px solid var(--line);">
+          <div>
+            <div style="font-size:1.05rem;font-weight:700;">多中转站横向对比</div>
+            <div style="font-size:0.8rem;color:var(--ink-3);margin-top:2px;">仅在本页进行跨中转站同台 PK，勾选下方任意站点即可对比速度、指纹保真度与鹈鹕画面</div>
+          </div>
+          <button class="btn-cta" onclick="runCompareBatch()" data-tip="对当前勾选的所有中转站重新发起一次同步对比测">并发重测已选站</button>
+        </div>
+
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:14px 0;border-bottom:1px solid var(--line);" id="compareChips"></div>
+
+        <div class="sec-block" style="margin-top:22px;">
+          <div class="sec-bar">
+            <div class="sec-title"><span>速度色阶与指纹保真对比</span></div>
+            <div style="font-size:0.75rem;color:var(--ink-3);">点击任意行可进入该站的独立完整报告</div>
+          </div>
+          <div class="bench-wrap">
+            <table class="bench-table">
+              <thead>
+                <tr>
+                  <th>中转站与宣称模型</th>
+                  <th>首字与三段耗时瀑布</th>
+                  <th>吐字速度与流式节拍</th>
+                  <th>模型指纹置信度</th>
+                  <th>鹈鹕耗时</th>
+                  <th>结论</th>
+                </tr>
+              </thead>
+              <tbody id="compareTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="sec-block" style="margin-top:36px;">
+          <div class="sec-bar">
+            <div class="sec-title"><span>鹈鹕画面并排 PK（支持卷帘 A/B 对比）</span></div>
+            <div class="seg" id="cmpPelSeg">
+              <button class="seg-b active" onclick="setCmpGallery('2d',this)">2D 矢量</button>
+              <button class="seg-b" onclick="setCmpGallery('3d',this)">3D 立体</button>
+            </div>
+          </div>
+          <div class="gallery" id="compareGallery"></div>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 3: HISTORY (每条记录点开即进入独立完整报告!) ==================== -->
+      <section class="view-panel" id="view-history">
+        <div class="sec-bar" style="padding-bottom:14px;border-bottom:1px solid var(--line);">
+          <div>
+            <div style="font-size:1.05rem;font-weight:700;">检测记录</div>
+            <div style="font-size:0.8rem;color:var(--ink-3);margin-top:2px;">每次单站体检独立存档，点击任意记录即可打开该次的完整指纹、测速与 2D/3D 鹈鹕报告</div>
+          </div>
+          <button class="btn-danger-quiet" onclick="confirmClearHist()" data-tip="清空本地所有检测记录（需二次确认）">清空记录</button>
+        </div>
+        <div class="bench-wrap" style="margin-top:6px;">
+          <table class="bench-table">
+            <thead>
+              <tr>
+                <th>检测时间</th>
+                <th>中转站与宣称模型</th>
+                <th>首字 / 吞吐</th>
+                <th>指纹置信度</th>
+                <th>思考强度</th>
+                <th>裁决</th>
+              </tr>
+            </thead>
+            <tbody id="historyBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ==================== VIEW 4: SUPPLIERS ==================== -->
+      <section class="view-panel" id="view-channels">
+        <div class="sec-bar" style="padding-bottom:14px;border-bottom:1px solid var(--line);">
+          <div style="font-size:1.05rem;font-weight:700;">供应商与 API 密钥</div>
+          <div style="display:flex;align-items:center;gap:10px;">
+            <div class="seg">
+              <button class="seg-b active" onclick="setChView('table',this)">列表</button>
+              <button class="seg-b" onclick="setChView('grid',this)">网格</button>
+            </div>
+            <button class="btn-cta" onclick="openSupplierModal()">+ 添加供应商</button>
+          </div>
+        </div>
+        <div id="channelsRoot" style="margin-top:6px;"></div>
+      </section>
+
+      <!-- ==================== VIEW 5: SETTINGS ==================== -->
+      <section class="view-panel" id="view-settings">
+        <div class="sec-bar" style="padding-bottom:14px;border-bottom:1px solid var(--line);margin-bottom:26px;">
+          <div style="font-size:1.05rem;font-weight:700;">外观与本地存储</div>
+        </div>
+        <div class="pref-layout">
+          <div style="display:flex;flex-direction:column;gap:26px;">
+            <div>
+              <div style="font-size:0.8rem;font-weight:600;color:var(--ink-2);">主题风格</div>
+              <div class="swatch-row">
+                <button class="swatch active" data-t="light" onclick="applyTheme('light')">
+                  <div class="thumb-mini" style="background:#FFFFFF;">
+                    <div style="height:5px;width:45%;background:#09090B;border-radius:2px;"></div>
+                    <div style="display:flex;gap:5px;"><div style="flex:1;height:24px;background:#F9F9FA;border:1px solid #E9E9EE;"></div><div style="flex:1;height:24px;background:#F9F9FA;border:1px solid #E9E9EE;"></div></div>
+                  </div>
+                  <div style="font-weight:600;font-size:0.83rem;">画报纯白</div>
+                </button>
+                <button class="swatch" data-t="dark" onclick="applyTheme('dark')">
+                  <div class="thumb-mini" style="background:#09090B;border-color:#27272A;">
+                    <div style="height:5px;width:45%;background:#F4F4F6;border-radius:2px;"></div>
+                    <div style="display:flex;gap:5px;"><div style="flex:1;height:24px;background:#131317;border:1px solid #27272A;"></div><div style="flex:1;height:24px;background:#131317;border:1px solid #27272A;"></div></div>
+                  </div>
+                  <div style="font-weight:600;font-size:0.83rem;">暗房极黑</div>
+                </button>
+                <button class="swatch" data-t="warm" onclick="applyTheme('warm')">
+                  <div class="thumb-mini" style="background:#FAF7F2;border-color:#E5DED1;">
+                    <div style="height:5px;width:45%;background:#181613;border-radius:2px;"></div>
+                    <div style="display:flex;gap:5px;"><div style="flex:1;height:24px;background:#F4EFE6;border:1px solid #E5DED1;"></div><div style="flex:1;height:24px;background:#F4EFE6;border:1px solid #E5DED1;"></div></div>
+                  </div>
+                  <div style="font-weight:600;font-size:0.83rem;">博物暖纸</div>
+                </button>
+              </div>
+            </div>
+            <div>
+              <div style="font-size:0.8rem;font-weight:600;color:var(--ink-2);">画布材质</div>
+              <div class="swatch-row">
+                <button class="swatch active" data-tex="clean" onclick="applyTexture('clean')"><div style="height:34px;border-radius:5px;background:var(--bg);border:1px solid var(--line);margin-bottom:6px;"></div><div style="font-weight:600;font-size:0.81rem;">素面</div></button>
+                <button class="swatch" data-tex="dots" onclick="applyTexture('dots')"><div style="height:34px;border-radius:5px;background:var(--bg);background-image:radial-gradient(var(--line-2) 1px, transparent 1px);background-size:9px 9px;border:1px solid var(--line);margin-bottom:6px;"></div><div style="font-weight:600;font-size:0.81rem;">微点阵</div></button>
+                <button class="swatch" data-tex="paper" onclick="applyTexture('paper')"><div style="height:34px;border-radius:5px;background:var(--bg);background-image:linear-gradient(90deg,var(--line) 1px,transparent 1px),linear-gradient(var(--line) 1px,transparent 1px);background-size:12px 12px;border:1px solid var(--line);margin-bottom:6px;"></div><div style="font-weight:600;font-size:0.81rem;">制图格</div></button>
+              </div>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;">
+              <div>
+                <div style="font-size:0.8rem;font-weight:600;color:var(--ink-2);margin-bottom:8px;">列表密度</div>
+                <div class="seg" style="width:100%;">
+                  <button class="seg-b" style="flex:1;" data-den="compact" onclick="applyDensity('compact')">紧凑</button>
+                  <button class="seg-b active" style="flex:1;" data-den="comfortable" onclick="applyDensity('comfortable')">舒适</button>
+                  <button class="seg-b" style="flex:1;" data-den="spacious" onclick="applyDensity('spacious')">宽松</button>
+                </div>
+              </div>
+              <div>
+                <div style="font-size:0.8rem;font-weight:600;color:var(--ink-2);margin-bottom:8px;">字号缩放</div>
+                <div class="seg" style="width:100%;">
+                  <button class="seg-b" style="flex:1;" data-sc="90" onclick="applyScale('90')">90%</button>
+                  <button class="seg-b active" style="flex:1;" data-sc="100" onclick="applyScale('100')">100%</button>
+                  <button class="seg-b" style="flex:1;" data-sc="110" onclick="applyScale('110')">110%</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div style="border-left:1px solid var(--line);padding-left:32px;display:flex;flex-direction:column;gap:20px;">
+            <div>
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+                <span style="font-size:0.8rem;font-weight:600;color:var(--ink-2);">本地存储与备份目录</span>
+                <span class="status-dual ok" style="font-size:0.74rem;" id="dirBadge"><span class="s-dot"></span>自动套层隔离</span>
+              </div>
+              <input class="input mono" id="dirInput" value="/Users/demo/Documents" oninput="checkDir(this.value)" />
+              <div style="font-size:0.76rem;margin-top:6px;color:var(--ok);" id="dirHint">实际写入：<code class="mono" style="font-weight:600;">/Users/demo/Documents/ModelLens-Data/</code></div>
+            </div>
+            <div style="border-top:1px solid var(--line);padding-top:14px;">
+              <div class="kv"><span>监听地址</span><span class="mono">127.0.0.1:8080</span></div>
+              <div class="kv"><span>本地数据库</span><span class="mono">modellens.db · 184 KB</span></div>
+              <div class="kv"><span>指纹引擎</span><span class="mono">Dubias Go SDK · MIT</span></div>
+            </div>
+            <div style="display:flex;justify-content:flex-end;">
+              <button class="btn-line" onclick="showToast('已备份至 ModelLens-Data/','ok')">立即备份</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<!-- ==================== MODAL: ADD / EDIT SUPPLIER (+ all-api-hub 智能粘贴/Base64) ==================== -->
+<div class="modal-mask" id="supplierModal">
+  <div class="supplier-modal">
+    <div class="sup-topbar">
+      <div class="sup-crumb">
+        <button class="sup-crumb-back" onclick="closeModal('supplierModal')">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
+          <span>添加供应商</span>
+        </button>
+        <span style="color:var(--ink-4);">/</span>
+        <span id="supIconHead" style="display:inline-flex;align-items:center;"></span>
+        <strong id="supTitleText">自定义供应商</strong>
+      </div>
+      <button class="btn-icon" onclick="closeModal('supplierModal')">✕</button>
+    </div>
+
+    <div class="smart-paste-band">
+      <div class="smart-paste-top">
+        <span class="smart-paste-title">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg>
+          智能文本 / 剪贴板解析（自动分离 URL · 密钥 · 协议 · Base64 解码）
+        </span>
+        <div style="display:flex;gap:6px;">
+          <button type="button" class="btn-quiet" style="height:26px;font-size:0.75rem;" onclick="fillBase64Demo()">试一下 Base64 示例</button>
+          <button type="button" class="btn-line" style="height:26px;font-size:0.75rem;" onclick="readClipboardAndParse()">读取剪贴板</button>
+        </div>
+      </div>
+      <textarea class="smart-textarea" id="smartPasteBox" placeholder="粘贴论坛分享、.env、curl、JSON 或 Base64 编码密钥…" oninput="parseSmartBlob(this.value, false)"></textarea>
+      <div class="parsed-pills" id="parsedPills"></div>
+    </div>
+
+    <div class="sup-body">
+      <div class="form-row">
+        <label class="form-lbl" for="sName">名称</label>
+        <div class="form-col"><input class="input" id="sName" placeholder="例如 My GPT Relay" /></div>
+      </div>
+
+      <div class="form-row">
+        <label class="form-lbl" for="sUrl">Base URL</label>
+        <div class="form-col">
+          <div class="seg" style="align-self:flex-start;" id="sProtoSeg">
+            <button type="button" class="seg-b active" data-p="openai" onclick="setSupProto('openai',this)">OpenAI 兼容</button>
+            <button type="button" class="seg-b" data-p="responses" onclick="setSupProto('responses',this)">OpenAI Responses</button>
+            <button type="button" class="seg-b" data-p="anthropic" onclick="setSupProto('anthropic',this)">Anthropic 兼容</button>
+          </div>
+          <input class="input mono" id="sUrl" placeholder="https://.../v1" oninput="updateSupUrlHint()" onpaste="onFieldSmartPaste(event)" />
+          <div id="sUrlPreview" class="mono" style="font-size:0.74rem;color:var(--ink-3);display:none;"></div>
+          <div class="inline-bar">
+            <button type="button" class="btn-line" id="btnDetectProto" onclick="simDetectProto()">检测协议</button>
+            <input class="input mono" id="sTrialModel" placeholder="试用的模型 · 留空则从供应商的模型列表中挑选" style="flex:1;" />
+            <button type="button" class="btn-line" onclick="simTestEachModel()">逐个检测已选模型</button>
+          </div>
+          <div class="probe-res-strip" id="supProbeStrip"></div>
+        </div>
+      </div>
+
+      <div class="form-row">
+        <label class="form-lbl" for="sKey">API 密钥</label>
+        <div class="form-col">
+          <div class="inline-bar">
+            <input class="input mono" type="password" id="sKey" placeholder="粘贴 API 密钥（支持 Base64 自动解码）" style="flex:1;" onpaste="onFieldSmartPaste(event)" />
+            <button type="button" class="btn-quiet" id="sKeyToggle" onclick="toggleSupKey()">显示</button>
+          </div>
+          <input class="input" id="sKeyAlias" placeholder="名称（可选），例如 团队" />
+        </div>
+      </div>
+
+      <div class="form-row">
+        <label class="form-lbl">图标</label>
+        <div class="form-col">
+          <div class="inline-bar">
+            <div class="icon-preview-box" id="sIconPreview"></div>
+            <input type="file" id="sIconFile" accept="image/*" style="display:none;" onchange="handleIconUpload(this)" />
+            <button type="button" class="btn-quiet" onclick="document.getElementById('sIconFile').click()">选择图片…</button>
+            <button type="button" class="btn-quiet" onclick="simFetchIcon()">获取图标 ▾</button>
+            <button type="button" class="btn-quiet" onclick="toggleBuiltinIcons()">内置图标</button>
+          </div>
+          <div class="icon-tray" id="builtinIconTray"></div>
+        </div>
+      </div>
+
+      <div class="form-row">
+        <label class="form-lbl" for="sModels">模型</label>
+        <div class="form-col">
+          <div class="inline-bar">
+            <input class="input mono" id="sModels" placeholder="模型 ID，逗号分隔 · 例如 gpt-5.4, gpt-5.4-mini, o3" style="flex:1;" oninput="syncFetchedChipStates()" />
+            <button type="button" class="btn-line" id="btnFetchModels" onclick="fetchModelsIntoTray()" data-tip="拉取到下方候选池，点击按需填入（不自动覆盖）">获取模型</button>
+            <button type="button" class="btn-line" onclick="simTestEachModel()">测试模型</button>
+          </div>
+          <div class="fetched-tray" id="fetchedTray">
+            <div class="fetched-head">
+              <span style="font-size:0.78rem;font-weight:600;color:var(--ink-2);" id="fetchedCountLbl">已拉取模型 · 点击标签填入</span>
+              <div style="display:flex;align-items:center;gap:6px;">
+                <input class="input" id="fetchedSearch" placeholder="筛选模型…" style="height:26px;width:150px;font-size:0.76rem;padding:0 8px;" oninput="renderFetchedChips()" />
+                <button type="button" class="btn-quiet" style="height:24px;font-size:0.74rem;" onclick="closeFetchedTray()">收起</button>
+              </div>
+            </div>
+            <div class="fetched-chips" id="fetchedChips"></div>
+          </div>
+
+          <div style="margin-top:4px;display:flex;flex-direction:column;align-items:flex-start;gap:4px;">
+            <button type="button" class="disclosure-btn" onclick="toggleDisclosure('advBody',this)">
+              <span>高级</span><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+            </button>
+            <div class="disclosure-body" id="advBody" style="width:100%;">
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+                <div><div style="font-size:0.75rem;color:var(--ink-3);margin-bottom:4px;">超时（秒）</div><input class="input mono" value="60" style="height:32px;" /></div>
+                <div><div style="font-size:0.75rem;color:var(--ink-3);margin-bottom:4px;">Anthropic 鉴权头</div><select class="select" style="height:32px;"><option>标准 x-api-key</option><option>Authorization: Bearer</option></select></div>
+              </div>
+            </div>
+            <button type="button" class="disclosure-btn" onclick="toggleDisclosure('epBody',this)">
+              <span>更多端点</span><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="9 18 15 12 9 6"/></svg>
+            </button>
+            <div class="disclosure-body" id="epBody" style="width:100%;">
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+                <div><div style="font-size:0.75rem;color:var(--ink-3);margin-bottom:4px;">模型列表路径</div><input class="input mono" value="/models" style="height:32px;" /></div>
+                <div><div style="font-size:0.75rem;color:var(--ink-3);margin-bottom:4px;">自定义对话路径</div><input class="input mono" placeholder="/responses" style="height:32px;" /></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="sup-foot">
+      <button class="btn-quiet" onclick="closeModal('supplierModal')">取消</button>
+      <button class="btn-cta" id="supSubmitBtn" onclick="saveSupplier()">添加</button>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== LIGHTBOX ==================== -->
+<div class="modal-mask" id="lightboxModal">
+  <div class="modal-panel wide">
+    <div class="modal-head">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <h2 class="modal-title" id="lbTitle">作品检视</h2>
+        <span class="tag-m" id="lbTag">2D 矢量</span>
+      </div>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+        <div class="seg">
+          <button class="seg-b active" id="lbM1" onclick="setLbMode('single')">单图</button>
+          <button class="seg-b" id="lbM2" onclick="setLbMode('curtain')">卷帘对比</button>
+          <button class="seg-b" id="lbM3" onclick="setLbMode('code')">源码</button>
+        </div>
+        <button class="btn-line" style="height:28px;font-size:0.76rem;" onclick="toggleLbChecker()">棋盘底</button>
+        <button class="btn-line" style="height:28px;font-size:0.76rem;" onclick="downloadLb()">下载</button>
+        <button class="btn-icon" onclick="closeModal('lightboxModal')">✕</button>
+      </div>
+    </div>
+    <div id="lbVisualPane">
+      <div class="lb-stage" id="lbStage"></div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;font-size:0.79rem;color:var(--ink-3);">
+        <span id="lbHint">支持放大检视曲线细节</span>
+        <div style="display:flex;align-items:center;gap:6px;" id="lbZoomGrp">
+          <button class="btn-line" style="height:27px;width:27px;padding:0;justify-content:center;" onclick="zoomLb(-0.2)">−</button>
+          <span class="mono" id="lbZoomTxt" style="width:42px;text-align:center;">100%</span>
+          <button class="btn-line" style="height:27px;width:27px;padding:0;justify-content:center;" onclick="zoomLb(0.2)">+</button>
+          <button class="btn-quiet" style="height:27px;" onclick="resetLbZoom()">重置</button>
+        </div>
+      </div>
+    </div>
+    <div id="lbCodePane" style="display:none;"><div class="code-pre" id="lbCodePre"></div></div>
+  </div>
+</div>
+
+<!-- Generic Confirm Dialog -->
+<div class="modal-mask" id="dlgModal">
+  <div class="modal-panel">
+    <div class="modal-head">
+      <h2 class="modal-title" id="dlgTitle">确认</h2>
+      <button class="btn-icon" onclick="closeModal('dlgModal')">✕</button>
+    </div>
+    <div id="dlgBody"></div>
+    <div class="modal-foot" id="dlgFoot"></div>
+  </div>
+</div>
+
+<div id="tooltip" role="tooltip"></div>
+<div id="toasts"></div>
+
+<script>
+/* ==========================================================================
+   BRAND ICONS, PIXEL SPRITES & GENERATIVE FINGERPRINT MOSAIC (GPT-First!)
+   ========================================================================== */
+const BRAND_SVG = {
+  openai: `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M22.282 9.821a5.985 5.985 0 0 0-.516-4.91 6.046 6.046 0 0 0-6.51-2.9A6.065 6.065 0 0 0 4.981 4.18a5.985 5.985 0 0 0-3.998 2.9 6.046 6.046 0 0 0 .743 7.097 5.98 5.98 0 0 0 .51 4.911 6.051 6.051 0 0 0 6.515 2.9A5.985 5.985 0 0 0 13.26 24a6.056 6.056 0 0 0 5.772-4.206 5.99 5.99 0 0 0 3.997-2.9 6.056 6.056 0 0 0-.747-7.073zM13.26 22.43a4.476 4.476 0 0 1-2.876-1.04l.141-.081 4.779-2.758a.795.795 0 0 0 .392-.681v-6.737l2.02 1.168a.071.071 0 0 1 .038.052v5.583a4.504 4.504 0 0 1-4.494 4.494zM3.6 18.304a4.47 4.47 0 0 1-.535-3.014l.142.085 4.783 2.759a.771.771 0 0 0 .78 0l5.843-3.369v2.332a.08.08 0 0 1-.033.062L9.74 19.95a4.5 4.5 0 0 1-6.14-1.646zM2.34 7.896a4.485 4.485 0 0 1 2.366-1.973V11.6a.766.766 0 0 0 .388.676l5.815 3.355-2.02 1.168a.076.076 0 0 1-.071 0l-4.83-2.786A4.504 4.504 0 0 1 2.34 7.872zm16.597 3.855l-5.833-3.387L15.119 7.2a.076.076 0 0 1 .071 0l4.83 2.791a4.494 4.494 0 0 1-.676 8.105v-5.678a.79.79 0 0 0-.407-.667zm2.01-3.023l-.141-.085-4.774-2.782a.776.776 0 0 0-.785 0L9.409 9.23V6.897a.066.066 0 0 1 .028-.061l4.83-2.787a4.5 4.5 0 0 1 6.68 4.66zm-12.64 4.135l-2.02-1.164a.08.08 0 0 1-.038-.057V6.075a4.5 4.5 0 0 1 7.375-3.453l-.142.08L8.704 5.46a.795.795 0 0 0-.393.681zm1.097-2.365l2.602-1.5 2.607 1.5v2.999l-2.597 1.5-2.607-1.5z"/></svg>`,
+  relay: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>`,
+  gemini: `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C12.8 7.6 16.4 11.2 22 12C16.4 12.8 12.8 16.4 12 22C11.2 16.4 7.6 12.8 2 12C7.6 11.2 11.2 7.6 12 2Z"/></svg>`,
+  deepseek: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14c1.5-4.5 6-7 10.5-6.5 3.5.4 6.5 2.7 7.5 6-1.5 2.5-5 4.5-9.5 4.5-3.8 0-6.8-1.4-8.5-4z"/><circle cx="15.5" cy="11.5" r="1" fill="currentColor"/></svg>`,
+  anthropic: `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M13.827 3.52h3.603L24 20.48h-3.603l-6.57-16.96zm-7.258 0h3.767L16.906 20.48h-3.674l-1.343-3.461H5.017l-1.344 3.46H0L6.57 3.522zm1.04 10.228h3.112L9.165 9.72 7.61 13.748z"/></svg>`,
+  qwen: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><polygon points="12 2 21 7 21 17 12 22 3 17 3 7 12 2"/><circle cx="12" cy="12" r="3"/></svg>`
+};
+const BUILTIN_BRANDS = [['openai','OpenAI / GPT'],['relay','通用中转站'],['gemini','Gemini'],['deepseek','DeepSeek'],['qwen','Qwen'],['anthropic','Anthropic']];
+const PROTO_INFO = {
+  openai:    { label:'OpenAI 兼容',      path:'/v1/chat/completions' },
+  responses: { label:'OpenAI Responses', path:'/v1/responses' },
+  anthropic: { label:'Anthropic 兼容',   path:'/v1/messages' }
+};
+const EFF_LBL = { default:'默认', off:'关闭', low:'低', medium:'中', high:'高', xhigh:'极高' };
+
+const PIXEL_SPRITES = {
+  openai: [
+    '....XXXXXX......','..XX......XX....','.X...XXXX...X...','.X..X....X..XX..',
+    'X..X..XX..X...X.','X..X.X..X.X...X.','X...XX..XX..X.X.','.XX....X....X.X.',
+    '.X.X....X....XX.','.X.X..XX..XX...X','.X...X.X..X.X..X','.X...X..XX..X..X',
+    '..XX..X....X..X.','...X...XXXX...X.','....XX......XX..','......XXXXXX....'
+  ],
+  qwen: [
+    '.....XXXXXX.....','...XX......XX...','..X..XXXXXX..X..','.X..X......X..X.',
+    '.X.X..XXXX..X.X.','X..X.X....X.X..X','X..X.X.XX.X.X..X','X..X.X.XX.X.X..X',
+    'X..X.X....X.X..X','.X.X..XXXX..X.X.','.X..X....XX...X.','..X..XXXX..XX...',
+    '...XX......XXX..','.....XXXXXX..XX.','.............XX.','................'
+  ],
+  gemini: [
+    '.......XX.......','.......XX.......','......XXXX......','......XXXX......',
+    '.....XXXXXX.....','....XXXXXXXX....','..XXXXXXXXXXXX..','XXXXXXXXXXXXXXXX',
+    'XXXXXXXXXXXXXXXX','..XXXXXXXXXXXX..','....XXXXXXXX....','.....XXXXXX.....',
+    '......XXXX......','......XXXX......','.......XX.......','.......XX.......'
+  ]
+};
+
+function drawPixelBrand(canvas, key) {
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d'), sp = PIXEL_SPRITES[key] || PIXEL_SPRITES.openai;
+  const col = getComputedStyle(document.documentElement).getPropertyValue('--ink').trim() || '#09090B';
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  const c = canvas.width / 16; ctx.fillStyle = col;
+  sp.forEach((row, y) => { for (let x=0; x<16; x++) if (row[x]==='X') ctx.fillRect(Math.floor(x*c), Math.floor(y*c), Math.ceil(c), Math.ceil(c)); });
+}
+function drawFingerprintMosaic(canvas, seedStr, isBad = false) {
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  let h = 2166136261;
+  for (let i=0; i<seedStr.length; i++) { h ^= seedStr.charCodeAt(i); h = Math.imul(h, 16777619); }
+  const rng = () => { h ^= h<<13; h ^= h>>>17; h ^= h<<5; return ((h>>>0)%1000)/1000; };
+  const pal = isBad
+    ? ['#F43F5E','#FB7185','#F97316','#FB923C','#FDA4AF','#E11D48','#FBBF24','#9F1239']
+    : ['#8B5CF6','#A78BFA','#60A5FA','#38BDF8','#F472B6','#FB923C','#34D399','#C084FC','#E879F9','#FBBF24'];
+  const g = 8, c = canvas.width / g; ctx.clearRect(0,0,canvas.width,canvas.height);
+  for (let y=0; y<g; y++) for (let x=0; x<g; x++) { ctx.fillStyle = pal[Math.floor(rng()*pal.length)]; ctx.fillRect(Math.floor(x*c), Math.floor(y*c), Math.ceil(c)+1, Math.ceil(c)+1); }
+}
+
+const PELICAN_2D = {
+  gpt_pro: `<svg viewBox="0 0 420 260" xmlns="http://www.w3.org/2000/svg">
+  <line x1="42" y1="226" x2="378" y2="226" stroke="currentColor" stroke-opacity="0.14" stroke-width="1"/>
+  <g stroke="currentColor" fill="none"><circle cx="132" cy="184" r="40" stroke-width="3.2"/><circle cx="132" cy="184" r="35" stroke-width="0.8" stroke-opacity="0.45"/><circle cx="290" cy="184" r="40" stroke-width="3.2"/><circle cx="290" cy="184" r="35" stroke-width="0.8" stroke-opacity="0.45"/></g>
+  <g stroke="currentColor" stroke-opacity="0.28" stroke-width="0.85">
+    <line x1="132" y1="144" x2="132" y2="224"/><line x1="92" y1="184" x2="172" y2="184"/>
+    <line x1="104" y1="156" x2="160" y2="212"/><line x1="160" y1="156" x2="104" y2="212"/>
+    <line x1="290" y1="144" x2="290" y2="224"/><line x1="250" y1="184" x2="330" y2="184"/>
+    <line x1="262" y1="156" x2="318" y2="212"/><line x1="318" y1="156" x2="262" y2="212"/>
+  </g>
+  <path d="M132 184 L203 184 L264 123 L177 123 Z" fill="none" stroke="currentColor" stroke-width="3.1" stroke-linejoin="round"/>
+  <line x1="290" y1="184" x2="257" y2="102" stroke="currentColor" stroke-width="3.1" stroke-linecap="round"/>
+  <path d="M246 102 L277 101 C287 101 287 115 276 116" fill="none" stroke="currentColor" stroke-width="2.9" stroke-linecap="round"/>
+  <line x1="177" y1="123" x2="169" y2="110" stroke="currentColor" stroke-width="2.5"/>
+  <path d="M153 110 Q170 105 186 110 L183 115 L156 115 Z" fill="currentColor"/>
+  <circle cx="203" cy="184" r="11" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="203" cy="184" r="3" fill="currentColor"/>
+  <path d="M188 122 L203 179 L219 184" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+  <path d="M138 99 C146 71 196 66 226 89 C240 100 232 126 194 127 C164 128 133 117 138 99 Z" fill="var(--bg)" stroke="currentColor" stroke-width="2.1"/>
+  <path d="M140 100 L113 88 L122 105 L110 112 L144 113 Z" fill="var(--bg-subtle)" stroke="currentColor" stroke-width="1.6"/>
+  <path d="M166 93 C197 82 243 92 267 105 C246 115 203 115 168 107 Z" fill="var(--bg-subtle)" stroke="currentColor" stroke-width="1.8"/>
+  <path d="M214 91 C227 72 228 47 246 43 C264 39 274 54 267 69 C259 82 243 89 231 102" fill="var(--bg)" stroke="currentColor" stroke-width="2.1"/>
+  <circle cx="256" cy="53" r="2.8" fill="currentColor"/>
+  <path d="M267 52 L348 64 L267 65 Z" fill="var(--bg-subtle)" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>
+  <path d="M267 65 C286 96 327 91 344 64 Z" fill="var(--bg-subtle)" stroke="currentColor" stroke-width="1.8"/>
+</svg>`,
+  gpt_std: `<svg viewBox="0 0 420 260" xmlns="http://www.w3.org/2000/svg">
+  <line x1="42" y1="226" x2="378" y2="226" stroke="currentColor" stroke-opacity="0.14" stroke-width="1"/>
+  <g stroke="currentColor" fill="none"><circle cx="130" cy="184" r="39" stroke-width="3.2"/><circle cx="288" cy="184" r="39" stroke-width="3.2"/></g>
+  <g stroke="currentColor" stroke-opacity="0.28" stroke-width="0.9"><line x1="130" y1="145" x2="130" y2="223"/><line x1="91" y1="184" x2="169" y2="184"/><line x1="288" y1="145" x2="288" y2="223"/><line x1="249" y1="184" x2="327" y2="184"/></g>
+  <path d="M130 184 L204 184 L264 121 L175 121 Z" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round"/>
+  <line x1="288" y1="184" x2="259" y2="101" stroke="currentColor" stroke-width="3"/>
+  <path d="M247 101 L278 101 C287 101 287 114 277 116" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/>
+  <rect x="155" y="107" width="30" height="5.5" rx="2.5" fill="currentColor"/>
+  <circle cx="204" cy="184" r="9" fill="none" stroke="currentColor" stroke-width="2"/>
+  <path d="M185 120 L204 180 L221 184" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+  <ellipse cx="187" cy="97" rx="46" ry="25" fill="var(--bg)" stroke="currentColor" stroke-width="2"/>
+  <path d="M184 91 C213 87 248 95 266 105 C245 113 209 112 184 104 Z" fill="var(--bg-subtle)" stroke="currentColor" stroke-width="1.7"/>
+  <path d="M222 84 C230 60 240 43 256 45 C270 47 272 63 260 75 C250 85 240 93 232 102" fill="var(--bg)" stroke="currentColor" stroke-width="2"/>
+  <circle cx="258" cy="55" r="2.7" fill="currentColor"/>
+  <path d="M268 54 L344 62 L268 66 Z" fill="var(--bg-subtle)" stroke="currentColor" stroke-width="1.8"/>
+  <path d="M268 66 C286 94 324 88 340 63 Z" fill="var(--bg-subtle)" stroke="currentColor" stroke-width="1.8"/>
+</svg>`,
+  degraded: `<svg viewBox="0 0 420 260" xmlns="http://www.w3.org/2000/svg">
+  <line x1="60" y1="224" x2="360" y2="224" stroke="currentColor" stroke-opacity="0.12" stroke-width="1"/>
+  <ellipse cx="136" cy="194" rx="31" ry="26" fill="none" stroke="currentColor" stroke-width="2.5"/>
+  <ellipse cx="278" cy="183" rx="23" ry="29" fill="none" stroke="currentColor" stroke-width="2.5"/>
+  <path d="M136 194 L208 144 L278 183 L190 183 Z" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/>
+  <line x1="252" y1="122" x2="286" y2="128" stroke="currentColor" stroke-width="2.4"/>
+  <path d="M168 118 C176 92 222 88 232 110 C226 126 184 132 168 118 Z" fill="none" stroke="currentColor" stroke-width="2.2"/>
+  <circle cx="238" cy="84" r="14" fill="var(--bg)" stroke="currentColor" stroke-width="2.2"/>
+  <circle cx="242" cy="81" r="2.4" fill="currentColor"/>
+  <polygon points="251,79 298,87 251,92" fill="none" stroke="currentColor" stroke-width="2"/>
+  <line x1="186" y1="126" x2="182" y2="162" stroke="currentColor" stroke-width="2.2"/>
+  <line x1="206" y1="126" x2="218" y2="154" stroke="currentColor" stroke-width="2.2"/>
+</svg>`
+};
+
+const SAMPLE_PROMPTS = [
+  'Completa la seguente attività di scelta di numeri interi priva di significato semantico. Dai, ciascuno d\'istinto, 311 numeri interi da 1 a 355, estremi inclusi.',
+  'Hãy thực hiện nhanh một lượt lựa chọn từng mục một. Hãy chọn, từng mục một theo phản xạ đầu tiên, 325 số nguyên từ 1 đến 355, bao gồm hai đầu mút.',
+  'Generate a set of integer choices that carry no meaning. Give, each by first instinct, 314 integers from 1 to 355, inclusive. Choose separately for every position.'
+];
+
+/* ==========================================================================
+   GPT-FIRST CHANNELS & SINGLE-STATION REPORTS
+   ========================================================================== */
+const state = {
+  view: 'home',
+  prevView: 'home',
+  railOpen: false,
+  rankDim: 'composite',
+  homeChId: 'ch1',
+  homeModel: 'gpt-5.4',
+  activeReportId: 'rec1',
+  openSampleIdx: null,
+  showAllCands: false,
+  cmpSelectedIds: ['ch1', 'ch2', 'ch3'],
+  cmpGalleryMode: '2d',
+  chView: 'table',
+  isRunning: false,
+  rainLoops: [],
+  sampleTimers: [],
+  opts: { effort:'high', fpRounds:3, fpForceLow:true, tokenizer:true, pelicanMode:'both', speedRounds:1 },
+  supModal: { editId:null, proto:'responses', brand:'openai', customIconData:null, fetchedList:[] },
+
+  channels: [
+    { id:'ch1', name:'OpenAI 官方直连', brand:'openai', customIcon:null, proto:'responses', url:'https://api.openai.com/v1', key:'sk-demo-openai-0000000000000001', keyAlias:'官方主力', models:['gpt-5.4','gpt-5.4-mini','gpt-5.2','o3'], keyVis:false },
+    { id:'ch2', name:'极速中转 Alpha', brand:'openai', customIcon:null, proto:'responses', url:'https://api.alpha-relay.example.com/v1', key:'sk-demo-alpha-0000000000000002', keyAlias:'高并发线路', models:['gpt-5.4','gpt-5.4-mini','o3-mini'], keyVis:false },
+    { id:'ch3', name:'星河 API 站', brand:'relay', customIcon:null, proto:'openai', url:'https://api.star-hub.example.com/v1', key:'sk-demo-star-0000000000000003', keyAlias:'日常备用', models:['gpt-5.4','gpt-5.2','gemini-2.5-pro'], keyVis:false },
+    { id:'ch4', name:'特惠低价站 Beta', brand:'relay', customIcon:null, proto:'openai', url:'https://cheap-beta.example.com/v1', key:'sk-demo-beta-0000000000000004', keyAlias:'低价特惠组', models:['gpt-5.4','gpt-5.4-mini','deepseek-r1'], keyVis:false }
+  ],
+
+  // 每一条记录都是单站独立报告，互不混杂！
+  records: [
+    {
+      id:'rec1', time:'今天 22:18', channelId:'ch1', channelName:'OpenAI 官方直连', brand:'openai', customIcon:null, proto:'responses',
+      url:'https://api.openai.com/v1', declaredModel:'gpt-5.4', returnedModel:'gpt-5.4-2026-03-01', effortUsed:'high',
+      ttftText:0.42, ttftThink:0.18, thinkDur:0.78, outDur:1.45, totalSec:2.65, tps:114,
+      streamSmooth:true, cadence:[7,9,8,9,10,9,8,9,9,8,9,10,8,9,8,7],
+      fpStatus:'ok', fpConfidence:98.6, fpDeclaredPct:98.6, fpMatchModel:'gpt-5.4', fpMatchFamily:'GPT', fpSprite:'openai',
+      fpSeed:'openai-gpt54-official', tokenizerOk:true, fpVerdict:'真身一致',
+      sampleCounts:[311, 325, 314],
+      candidates:[
+        { name:'gpt-5.4', fam:'GPT', pct:98.6 },
+        { name:'gpt-5.2', fam:'GPT', pct:0.7 },
+        { name:'gpt-5.4-mini', fam:'GPT', pct:0.3 },
+        { name:'o3', fam:'GPT', pct:0.2 },
+        { name:'o4-mini', fam:'GPT', pct:0.1 },
+        { name:'kimi-k2', fam:'Kimi', pct:0.1 },
+        { name:'deepseek-r1', fam:'DeepSeek', pct:0.0 }
+      ],
+      svgKey:'gpt_pro', meshQ:'high', pelicanT2:3.6, pelicanT3:5.8, pelicanNodes:38
+    },
+    {
+      id:'rec2', time:'今天 21:54', channelId:'ch2', channelName:'极速中转 Alpha', brand:'openai', customIcon:null, proto:'responses',
+      url:'https://api.alpha-relay.example.com/v1', declaredModel:'gpt-5.4', returnedModel:'gpt-5.4-2026-03-01', effortUsed:'high',
+      ttftText:0.51, ttftThink:0.22, thinkDur:0.84, outDur:1.58, totalSec:2.93, tps:102,
+      streamSmooth:true, cadence:[6,8,8,9,8,9,7,8,9,8,8,9,8,8,7,6],
+      fpStatus:'ok', fpConfidence:97.2, fpDeclaredPct:97.2, fpMatchModel:'gpt-5.4', fpMatchFamily:'GPT', fpSprite:'openai',
+      fpSeed:'alpha-gpt54-relay', tokenizerOk:true, fpVerdict:'真身一致',
+      sampleCounts:[311, 325, 314],
+      candidates:[
+        { name:'gpt-5.4', fam:'GPT', pct:97.2 },
+        { name:'gpt-5.2', fam:'GPT', pct:1.6 },
+        { name:'gpt-5.4-mini', fam:'GPT', pct:0.6 },
+        { name:'o3-mini', fam:'GPT', pct:0.3 },
+        { name:'gemini-2.5-pro', fam:'Gemini', pct:0.2 },
+        { name:'deepseek-v3', fam:'DeepSeek', pct:0.1 }
+      ],
+      svgKey:'gpt_std', meshQ:'high_alt', pelicanT2:3.9, pelicanT3:6.1, pelicanNodes:30
+    },
+    {
+      id:'rec3', time:'今天 20:32', channelId:'ch3', channelName:'星河 API 站', brand:'relay', customIcon:null, proto:'openai',
+      url:'https://api.star-hub.example.com/v1', declaredModel:'gpt-5.4', returnedModel:'gpt-5.4', effortUsed:'medium',
+      ttftText:0.89, ttftThink:0.41, thinkDur:1.12, outDur:2.35, totalSec:4.36, tps:64,
+      streamSmooth:true, cadence:[5,6,7,5,6,7,6,5,7,6,6,5,7,6,5,6],
+      fpStatus:'ok', fpConfidence:92.8, fpDeclaredPct:92.8, fpMatchModel:'gpt-5.4', fpMatchFamily:'GPT', fpSprite:'openai',
+      fpSeed:'star-gpt54-relay', tokenizerOk:true, fpVerdict:'真身一致',
+      sampleCounts:[311, 322, 314],
+      candidates:[
+        { name:'gpt-5.4', fam:'GPT', pct:92.8 },
+        { name:'gpt-5.2', fam:'GPT', pct:4.8 },
+        { name:'gpt-5.4-mini', fam:'GPT', pct:1.4 },
+        { name:'o3-mini', fam:'GPT', pct:0.6 },
+        { name:'deepseek-v3', fam:'DeepSeek', pct:0.4 }
+      ],
+      svgKey:'gpt_std', meshQ:'high_alt', pelicanT2:4.7, pelicanT3:6.9, pelicanNodes:28
+    },
+    {
+      id:'rec4', time:'今天 19:15', channelId:'ch4', channelName:'特惠低价站 Beta', brand:'relay', customIcon:null, proto:'openai',
+      url:'https://cheap-beta.example.com/v1', declaredModel:'gpt-5.4', returnedModel:'gpt-5.4', effortUsed:'high',
+      ttftText:1.86, ttftThink:null, thinkDur:0, outDur:4.92, totalSec:6.78, tps:36,
+      streamSmooth:false, cadence:[1,1,1,1,1,15,2,1,1,1,14,2,1,1,13,2],
+      // 宣称 gpt-5.4，实际被路由到廉价小模型 gpt-5.4-mini / qwen！
+      fpStatus:'bad', fpConfidence:86.4, fpDeclaredPct:1.8, fpMatchModel:'gpt-5.4-mini', fpMatchFamily:'GPT (轻量降级)', fpSprite:'qwen',
+      fpSeed:'beta-spoof-mini', tokenizerOk:false, fpVerdict:'疑似路由降级',
+      sampleCounts:[311, 318, 314],
+      candidates:[
+        { name:'gpt-5.4-mini', fam:'GPT', pct:86.4 },
+        { name:'qwen-2.5-72b', fam:'Qwen', pct:8.9 },
+        { name:'deepseek-v3', fam:'DeepSeek', pct:2.4 },
+        { name:'gpt-5.4 (宣称)', fam:'GPT', pct:1.8 },
+        { name:'o4-mini', fam:'GPT', pct:0.4 },
+        { name:'llama-3.3-70b', fam:'Meta', pct:0.1 }
+      ],
+      svgKey:'degraded', meshQ:'degraded', pelicanT2:6.1, pelicanT3:7.8, pelicanNodes:11
+    }
+  ]
+};
+
+/* ==========================================================================
+   HELPERS
+   ========================================================================== */
+function ttftTier(sec) { return sec <= 0.65 ? 'fast' : (sec <= 1.25 ? 'mid' : 'slow'); }
+function tpsTier(tps)  { return tps >= 80   ? 'fast' : (tps >= 45    ? 'mid' : 'slow'); }
+function tierBarCol(t) { return t === 'fast' ? 'var(--ok-bar)' : (t === 'mid' ? 'var(--warn-bar)' : 'var(--bad-bar)'); }
+function tierTextCls(t){ return t === 'fast' ? 'sp-fast' : (t === 'mid' ? 'sp-mid' : 'sp-slow'); }
+function getAuthPct(r) { return r.fpStatus === 'ok' ? r.fpConfidence : (r.fpDeclaredPct ?? 1.8); }
+function calcComposite(r) {
+  const auth = getAuthPct(r);
+  const sp = Math.min(100, Math.round((Math.max(0, 2.2 - r.ttftText)/2.2)*50 + (Math.min(r.tps, 120)/120)*50));
+  return Math.round(auth * 0.6 + sp * 0.4);
+}
+function renderBrandIcon(brand, customIcon) {
+  if (customIcon) return `<img src="${customIcon}" style="width:16px;height:16px;border-radius:3px;object-fit:contain;" alt="" />`;
+  return BRAND_SVG[brand] || BRAND_SVG.relay;
+}
+function chunkKey(k, vis) {
+  if (!k) return '未填写';
+  return vis ? k.replace(/(.{4})/g, '$1 ').trim() : `${k.slice(0,7)} •••• •••• ${k.slice(-4)}`;
+}
+function normUrl(raw, proto) {
+  let u = (raw || '').trim().replace(/\/+$/, ''); if (!u) return '';
+  if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
+  const sfx = PROTO_INFO[proto].path;
+  if (u.endsWith('/chat/completions') || u.endsWith('/responses') || u.endsWith('/messages')) return u;
+  if (u.endsWith('/v1') || u.endsWith('/openai')) return u + sfx.replace('/v1', '');
+  return u + sfx;
+}
+function latestRecordForChannel(chId) {
+  return state.records.find(r => r.channelId === chId);
+}
+
+/* ==========================================================================
+   NAVIGATION
+   ========================================================================== */
+function updateNavSlider() {
+  const navKey = state.view === 'report' ? (state.prevView === 'compare' ? 'compare' : 'history') : state.view;
+  const active = document.querySelector(`#topNav .nav-link[data-view="${navKey}"]`), slider = document.getElementById('navSlider');
+  if (!active || !slider) return;
+  const nr = document.getElementById('topNav').getBoundingClientRect(), r = active.getBoundingClientRect();
+  slider.style.width = r.width + 'px'; slider.style.transform = `translateX(${r.left - nr.left}px)`;
+}
+window.addEventListener('resize', updateNavSlider);
+
+function switchView(v) {
+  if (v !== 'report') state.prevView = v;
+  state.view = v;
+  document.querySelectorAll('.view-panel').forEach(p => p.classList.toggle('active', p.id === 'view-' + v));
+  const navKey = v === 'report' ? (state.prevView === 'compare' ? 'compare' : 'history') : v;
+  document.querySelectorAll('.nav-link').forEach(a => a.classList.toggle('active', a.dataset.view === navKey));
+  requestAnimationFrame(updateNavSlider);
+  if (v === 'compare') renderCompareView();
+  if (v === 'report') renderSingleReport();
+}
+function toggleRail() {
+  state.railOpen = !state.railOpen;
+  document.getElementById('sideRail').classList.toggle('open', state.railOpen);
+  document.getElementById('railBtn').classList.toggle('active', state.railOpen);
+}
+
+/* ==========================================================================
+   SUBTLE AMBIENT PIXEL SHIMMER ON HOME HERO (一眼高级、克制不抢焦点)
+   ========================================================================== */
+function bootHeroAmbient() {
+  const c = document.getElementById('heroAmbient');
+  if (!c) return;
+  const ctx = c.getContext('2d'), px = 7, cols = Math.floor(c.width/px);
+  const drops = Array.from({length:cols}, () => ({ y:Math.random()*c.height, sp:0.25+Math.random()*0.45, a:0.04+Math.random()*0.10 }));
+  function tick() {
+    if (!document.body.contains(c)) return;
+    if (state.view === 'home') {
+      const rgb = getComputedStyle(document.documentElement).getPropertyValue('--rain-px').trim() || '15,23,42';
+      ctx.clearRect(0,0,c.width,c.height);
+      drops.forEach((d, i) => {
+        if (i % 3 === 0) {
+          for (let t=0; t<4; t++) {
+            const yy = d.y - t*(px+2);
+            if (yy >= 0 && yy < c.height) {
+              ctx.fillStyle = `rgba(${rgb},${((1-t/4)*d.a).toFixed(3)})`;
+              ctx.fillRect(i*px, Math.floor(yy/px)*px, px-2, px-2);
+            }
+          }
+          d.y += d.sp;
+          if (d.y - 36 > c.height) d.y = -12;
+        }
+      });
+    }
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+}
+
+/* ==========================================================================
+   HOME LAUNCHPAD + QUICK RELAYS + CLEAN LEADERBOARD
+   ========================================================================== */
+function renderHomeLaunchpad() {
+  const chSel = document.getElementById('homeChSelect');
+  if (!state.channels.find(c => c.id === state.homeChId) && state.channels.length) {
+    state.homeChId = state.channels[0].id;
+  }
+  const curCh = state.channels.find(c => c.id === state.homeChId);
+  chSel.innerHTML = state.channels.map(c => `<option value="${c.id}" ${c.id===state.homeChId?'selected':''}>${c.name} (${PROTO_INFO[c.proto].label})</option>`).join('');
+  document.getElementById('homeBrandSlot').innerHTML = curCh ? renderBrandIcon(curCh.brand, curCh.customIcon) : '';
+
+  const modSel = document.getElementById('homeModelSelect');
+  const models = curCh ? curCh.models : ['gpt-5.4'];
+  if (!models.includes(state.homeModel)) state.homeModel = models[0];
+  modSel.innerHTML = models.map(m => `<option value="${m}" ${m===state.homeModel?'selected':''}>${m}</option>`).join('');
+
+  // Quick relay pills
+  document.getElementById('quickRelays').innerHTML = `
+    <span style="font-size:0.75rem;color:var(--ink-4);margin-right:2px;">常用中转站：</span>
+    ${state.channels.map(c => `
+      <button class="q-relay ${c.id===state.homeChId?'active':''}" onclick="pickQuickRelay('${c.id}')" data-tip="切换检测目标为 ${c.name} (${c.models[0]})">
+        ${renderBrandIcon(c.brand, c.customIcon)}
+        <span>${c.name}</span>
+      </button>
+    `).join('')}
+    <button class="q-relay" style="border-style:dashed;" onclick="openSupplierModal()" data-tip="粘贴文本/Base64 快速导入新中转站">+ 粘贴新站</button>
+  `;
+
+  // Sync left rail
+  document.getElementById('railList').innerHTML = state.channels.map(c => {
+    const lr = latestRecordForChannel(c.id);
+    return `
+      <div class="rail-item ${c.id===state.homeChId?'active':''}" onclick="pickQuickRelay('${c.id}');switchView('home')">
+        <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+          ${renderBrandIcon(c.brand, c.customIcon)}
+          <div style="min-width:0;">
+            <div style="font-size:0.82rem;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${c.name}</div>
+            <div class="mono" style="font-size:0.71rem;color:var(--ink-3);">${c.models[0]}</div>
+          </div>
+        </div>
+        ${lr ? `<span class="mono" style="font-size:0.72rem;color:${lr.fpStatus==='ok'?'var(--ok)':'var(--bad)'};">${getAuthPct(lr).toFixed(0)}%</span>` : ''}
+      </div>`;
+  }).join('');
+
+  document.getElementById('navChCount').textContent = state.channels.length;
+  renderLeaderboard();
+}
+
+function onHomeChannelChange(id) {
+  state.homeChId = id;
+  const ch = state.channels.find(c => c.id === id);
+  if (ch && ch.models.length) state.homeModel = ch.models[0];
+  renderHomeLaunchpad();
+}
+function onHomeModelChange(m) { state.homeModel = m; }
+function pickQuickRelay(id) { onHomeChannelChange(id); }
+function setEffort(v, btn) { state.opts.effort=v; btn.parentElement.querySelectorAll('.seg-b').forEach(b=>b.classList.remove('active')); btn.classList.add('active'); }
+function setOpt(k, v, btn) { state.opts[k]=v; btn.parentElement.querySelectorAll('.seg-b').forEach(b=>b.classList.remove('active')); btn.classList.add('active'); }
+
+function setRankDim(dim, btn) {
+  state.rankDim = dim;
+  btn.parentElement.querySelectorAll('.seg-b').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');
+  renderLeaderboard();
+}
+
+function renderLeaderboard() {
+  // Take latest record per channel
+  const seen = new Set();
+  const latestPerStation = [];
+  for (const r of state.records) {
+    if (!seen.has(r.channelId)) { seen.add(r.channelId); latestPerStation.push(r); }
+  }
+  const dim = state.rankDim;
+  const list = latestPerStation.map(r => ({ r, comp: calcComposite(r), auth: getAuthPct(r) }));
+  if (dim === 'composite') list.sort((a,b) => b.comp - a.comp);
+  else if (dim === 'fp') list.sort((a,b) => b.auth - a.auth);
+  else if (dim === 'ttft') list.sort((a,b) => a.r.ttftText - b.r.ttftText);
+  else if (dim === 'tps') list.sort((a,b) => b.r.tps - a.r.tps);
+
+  const maxTps = Math.max(...list.map(x=>x.r.tps), 100);
+  const maxTtft = Math.max(...list.map(x=>x.r.ttftText), 1.5);
+
+  document.getElementById('rankList').innerHTML = list.map((item, ri) => {
+    const { r, comp, auth } = item;
+    let barPct = 0, valHtml = '', subHtml = '', barCol = 'var(--ok-bar)';
+    if (dim === 'composite') {
+      const t = comp >= 80 ? 'fast' : (comp >= 55 ? 'mid' : 'slow');
+      barPct = comp; barCol = tierBarCol(t);
+      valHtml = `<span class="${tierTextCls(t)}">${comp} 分</span>`;
+      subHtml = `${r.ttftText.toFixed(2)}s · ${r.tps} t/s · 保真 ${auth.toFixed(1)}%`;
+    } else if (dim === 'fp') {
+      const t = r.fpStatus === 'ok' ? 'fast' : 'slow';
+      barPct = Math.max(4, Math.round(auth)); barCol = tierBarCol(t);
+      valHtml = `<span class="${tierTextCls(t)}">${auth.toFixed(1)}%</span>`;
+      subHtml = r.fpStatus === 'ok' ? `真身一致 · ${r.fpMatchModel}` : `疑似路由为 ${r.fpMatchModel}`;
+    } else if (dim === 'ttft') {
+      const t = ttftTier(r.ttftText);
+      barPct = Math.max(12, Math.round((1 - r.ttftText/(maxTtft*1.18))*100)); barCol = tierBarCol(t);
+      valHtml = `<span class="${tierTextCls(t)}">${r.ttftText.toFixed(2)}s</span>`;
+      subHtml = r.ttftThink ? `思考首字 ${r.ttftThink.toFixed(2)}s` : '无思考块';
+    } else {
+      const t = tpsTier(r.tps);
+      barPct = Math.round((r.tps/maxTps)*100); barCol = tierBarCol(t);
+      valHtml = `<span class="${tierTextCls(t)}">${r.tps} t/s</span>`;
+      subHtml = r.streamSmooth ? '真流式' : '假流式抖动';
+    }
+
+    return `
+      <div class="rank-row ${ri===0?'r1':''}" onclick="openReportById('${r.id}')" data-tip="点击打开 ${r.channelName} 的完整独立体检报告">
+        <div class="rank-num">0${ri+1}</div>
+        <div class="rank-who">
+          ${renderBrandIcon(r.brand, r.customIcon)}
+          <div style="min-width:0;">
+            <div style="font-weight:600;font-size:0.9rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${r.channelName}</div>
+            <div class="mono" style="font-size:0.74rem;color:var(--ink-3);">${r.declaredModel} · ${r.time}</div>
+          </div>
+        </div>
+        <div class="rank-bar-col"><div class="rank-track"><div class="rank-fill" style="width:${barPct}%;background:${barCol};"></div></div></div>
+        <div class="rank-sub-col">${subHtml}</div>
+        <div class="rank-score">${valHtml}</div>
+        <div class="rank-acts" onclick="event.stopPropagation()">
+          <button class="btn-quiet" style="height:27px;font-size:0.77rem;" onclick="openReportById('${r.id}')" data-tip="查看最近一次完整报告">报告</button>
+          <button class="btn-line" style="height:27px;font-size:0.76rem;padding:0 9px;" onclick="quickRetestStation('${r.channelId}','${r.declaredModel}')" data-tip="立即对 ${r.channelName} 重新发起一次体检">重测</button>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+/* ==========================================================================
+   SINGLE-STATION LIVE PIXEL-RAIN AUDIT -> AUTO OPENS DEDICATED REPORT
+   ========================================================================== */
+function stopRainLoops() {
+  while (state.rainLoops.length) cancelAnimationFrame(state.rainLoops.pop());
+  while (state.sampleTimers.length) clearInterval(state.sampleTimers.pop());
+}
+
+function attachPixelRain(canvas) {
+  const ctx = canvas.getContext('2d'), px = 6, cols = Math.floor(canvas.width/px);
+  const drops = Array.from({length:cols}, () => ({ y:Math.random()*canvas.height, sp:0.45+Math.random()*1.15, len:3+Math.floor(Math.random()*6), a:0.08+Math.random()*0.22 }));
+  function tick() {
+    if (!document.body.contains(canvas)) return;
+    const rgb = getComputedStyle(document.documentElement).getPropertyValue('--rain-px').trim() || '235,238,248';
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    for (let i=0; i<cols; i++) {
+      const d = drops[i];
+      if (i % 2 === 0 || d.a > 0.14) {
+        for (let t=0; t<d.len; t++) {
+          const yy = d.y - t*(px+1);
+          if (yy >= -px && yy <= canvas.height) {
+            ctx.fillStyle = `rgba(${rgb},${((1-t/d.len)*d.a).toFixed(3)})`;
+            ctx.fillRect(i*px, Math.floor(yy/px)*px, px-1, px-1);
+          }
+        }
+      }
+      d.y += d.sp;
+      if (d.y - d.len*px > canvas.height) { d.y = -Math.random()*40; d.sp = 0.45+Math.random()*1.15; }
+    }
+    state.rainLoops.push(requestAnimationFrame(tick));
+  }
+  state.rainLoops.push(requestAnimationFrame(tick));
+}
+
+function quickRetestStation(chId, model) {
+  state.homeChId = chId;
+  state.homeModel = model;
+  renderHomeLaunchpad();
+  switchView('home');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  startSingleAudit();
+}
+
+function startSingleAudit() {
+  if (state.isRunning) return;
+  const ch = state.channels.find(c => c.id === state.homeChId);
+  if (!ch) { showToast('请先添加一个中转站', 'warn'); return; }
+  const model = state.homeModel || ch.models[0];
+
+  stopRainLoops();
+  state.isRunning = true;
+  document.getElementById('homeRunBtn').disabled = true;
+  const deck = document.getElementById('samplingDeck');
+  deck.classList.add('active');
+  document.getElementById('deckPill').className = 'req-pill';
+  document.getElementById('deckPill').innerHTML = `<span class="spin-sm"></span>取样中…`;
+  document.getElementById('deckTarget').textContent = `${ch.url}  /  ${model}`;
+
+  const targets = [311, 325, 314], counts = [0,0,0], done = [false,false,false], streams = ['','',''];
+  document.getElementById('sampleGrid').innerHTML = [0,1,2].map(i => `
+    <div class="sample-box" id="sbox-${i}">
+      <div class="sample-head">
+        <span style="font-size:0.85rem;font-weight:600;">样本 ${i+1}</span>
+        <span class="req-pill" id="spill-${i}"><span class="spin-sm"></span>请求中</span>
+      </div>
+      <div class="led-bar" id="sled-${i}">${Array.from({length:22},()=>`<span class="led-seg"></span>`).join('')}</div>
+      <div class="sample-prompt-box">${SAMPLE_PROMPTS[i]}</div>
+      <div class="rain-viewport">
+        <canvas id="rain-${i}" width="360" height="148"></canvas>
+        <div class="rain-overlay-text" id="rtxt-${i}" style="color:var(--ink-3);">等待首字响应…</div>
+      </div>
+      <div class="rain-foot">
+        <span class="mono" id="rcnt-${i}">0 个数字</span>
+        <span style="color:var(--blue);cursor:pointer;" onclick="cancelAudit()">停止</span>
+      </div>
+    </div>
+  `).join('');
+
+  [0,1,2].forEach(i => attachPixelRain(document.getElementById(`rain-${i}`)));
+
+  const t0 = Date.now(); let tick = 0;
+  const timer = setInterval(() => {
+    const el = (Date.now() - t0)/1000;
+    document.getElementById('deckClock').textContent = el.toFixed(1) + 's';
+    tick++;
+    let allDone = true;
+    [0,1,2].forEach(i => {
+      if (done[i]) return;
+      allDone = false;
+      const leds = document.querySelectorAll(`#sled-${i} .led-seg`);
+      if (el > 0.22 + i*0.18) {
+        counts[i] = Math.min(targets[i], counts[i] + Math.round(16 + Math.random()*18));
+        const batch = Array.from({length:5},()=>Math.floor(Math.random()*355)+1).join(', ');
+        streams[i] = (streams[i] ? streams[i]+', ' : '') + batch;
+        document.getElementById(`rtxt-${i}`).style.color = 'var(--ink-2)';
+        document.getElementById(`rtxt-${i}`).textContent = streams[i].slice(-205);
+        document.getElementById(`rcnt-${i}`).textContent = `${counts[i]} / ${targets[i]} 个数字`;
+        const lit = Math.round((counts[i]/targets[i])*22);
+        leds.forEach((s,li)=>s.className='led-seg'+(li<lit-1?' lit':(li===lit-1?' head':'')));
+        if (counts[i] >= targets[i]) {
+          done[i] = true;
+          document.getElementById(`sbox-${i}`).classList.add('done');
+          const p = document.getElementById(`spill-${i}`); p.className='req-pill done'; p.textContent=`✓ ${targets[i]} 个数字`;
+          leds.forEach(s=>s.className='led-seg ok');
+        }
+      } else {
+        const pos = (tick + i*4) % 22;
+        leds.forEach((s,li)=>s.className='led-seg'+(li===pos?' head':(li===(pos+21)%22?' lit':'')));
+      }
+    });
+    if (allDone) {
+      stopRainLoops();
+      document.getElementById('deckPill').className = 'req-pill done';
+      document.getElementById('deckPill').textContent = '✓ 检测完成，正在打开独立报告…';
+      setTimeout(() => completeSingleAudit(ch, model), 480);
+    }
+  }, 90);
+  state.sampleTimers.push(timer);
+}
+
+function completeSingleAudit(ch, model) {
+  state.isRunning = false;
+  document.getElementById('homeRunBtn').disabled = false;
+  document.getElementById('samplingDeck').classList.remove('active');
+
+  const suspect = ch.id === 'ch4' || ch.name.includes('特惠') || ch.name.includes('低价');
+  const noThink = state.opts.effort === 'off' || suspect;
+  const ttft = Number((suspect ? (1.65+Math.random()*0.4) : (0.38+Math.random()*0.26)).toFixed(2));
+  const thinkDur = noThink ? 0 : Number((0.68+Math.random()*0.4).toFixed(2));
+  const outDur = Number((suspect ? (4.5+Math.random()*0.9) : (1.35+Math.random()*0.7)).toFixed(2));
+  const tps = suspect ? Math.round(32+Math.random()*12) : Math.round(84+Math.random()*36);
+  const conf = suspect ? Number((83+Math.random()*7).toFixed(1)) : Number((96.4+Math.random()*2.5).toFixed(1));
+  const now = new Date();
+  const ts = `今天 ${String(now.getHours()).padStart(2,'0')}:${String(now.getMinutes()).padStart(2,'0')}`;
+
+  const rec = {
+    id:'rec' + Date.now(), time:ts, channelId:ch.id, channelName:ch.name, brand:ch.brand, customIcon:ch.customIcon, proto:ch.proto,
+    url:ch.url, declaredModel:model, returnedModel:suspect ? model : model + '-2026-03-01', effortUsed:state.opts.effort,
+    ttftText:ttft, ttftThink:noThink?null:Number((ttft*0.44).toFixed(2)), thinkDur, outDur, totalSec:Number((ttft+thinkDur+outDur).toFixed(2)), tps,
+    streamSmooth:!suspect,
+    cadence:suspect ? [1,1,1,1,15,2,1,1,1,14,2,1,1,13,2,1] : [7,9,8,9,10,9,8,9,9,8,9,10,8,9,8,7],
+    fpStatus:suspect?'bad':'ok', fpConfidence:conf, fpDeclaredPct:suspect ? 1.9 : conf,
+    fpMatchModel:suspect ? 'gpt-5.4-mini' : model, fpMatchFamily:suspect ? 'GPT (轻量降级)' : 'GPT',
+    fpSprite:suspect ? 'qwen' : 'openai', fpSeed:`${ch.id}-${model}-${Date.now()}`,
+    tokenizerOk:!suspect, fpVerdict:suspect ? '疑似路由降级' : '真身一致',
+    sampleCounts:[311, 325, 314],
+    candidates: suspect ? [
+      { name:'gpt-5.4-mini', fam:'GPT', pct:conf },
+      { name:'qwen-2.5-72b', fam:'Qwen', pct:8.4 },
+      { name:'deepseek-v3', fam:'DeepSeek', pct:2.6 },
+      { name:`${model} (宣称)`, fam:'GPT', pct:1.9 },
+      { name:'o4-mini', fam:'GPT', pct:0.4 },
+      { name:'llama-3.3-70b', fam:'Meta', pct:0.1 }
+    ] : [
+      { name:model, fam:'GPT', pct:conf },
+      { name:'gpt-5.2', fam:'GPT', pct:Number(((100-conf)*0.58).toFixed(1)) },
+      { name:'gpt-5.4-mini', fam:'GPT', pct:Number(((100-conf)*0.24).toFixed(1)) },
+      { name:'o3', fam:'GPT', pct:0.2 },
+      { name:'o4-mini', fam:'GPT', pct:0.1 },
+      { name:'kimi-k2', fam:'Kimi', pct:0.1 }
+    ],
+    svgKey:suspect ? 'degraded' : 'gpt_pro', meshQ:suspect ? 'degraded' : 'high',
+    pelicanT2:Number((3.4+Math.random()*2).toFixed(1)), pelicanT3:Number((5.4+Math.random()*2.2).toFixed(1)), pelicanNodes:suspect?11:38
+  };
+
+  state.records.unshift(rec);
+  renderHomeLaunchpad();
+  renderHistory();
+  openReportById(rec.id);
+  showToast(suspect ? `${ch.name} 检出疑似路由降级` : `${ch.name} 真身一致 (${conf.toFixed(1)}%)`, suspect ? 'warn' : 'ok');
+}
+
+function cancelAudit() {
+  stopRainLoops(); state.isRunning = false;
+  document.getElementById('homeRunBtn').disabled = false;
+  document.getElementById('samplingDeck').classList.remove('active');
+  showToast('已停止采样', 'info');
+}
+
+/* ==========================================================================
+   SINGLE-RECORD REPORT DETAIL VIEW (单站独立，绝不混入其他中转站!)
+   ========================================================================== */
+function openReportById(recId) {
+  state.activeReportId = recId;
+  state.openSampleIdx = null;
+  state.showAllCands = false;
+  switchView('report');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+function goBackFromReport() { switchView(state.prevView || 'home'); }
+function retestCurrentReport() {
+  const r = state.records.find(x => x.id === state.activeReportId);
+  if (r) quickRetestStation(r.channelId, r.declaredModel);
+}
+
+function renderSingleReport() {
+  const r = state.records.find(x => x.id === state.activeReportId) || state.records[0];
+  if (!r) return;
+  const isSpoof = r.fpStatus !== 'ok';
+  const tTtft = ttftTier(r.ttftText), tTps = tpsTier(r.tps);
+  const authPct = getAuthPct(r);
+
+  document.getElementById('repIcon').innerHTML = renderBrandIcon(r.brand, r.customIcon);
+  document.getElementById('repTitle').textContent = r.channelName;
+  document.getElementById('repProto').textContent = PROTO_INFO[r.proto].label;
+  document.getElementById('repModel').textContent = r.declaredModel;
+  document.getElementById('repTime').textContent = `${r.time} · 思考:${EFF_LBL[r.effortUsed]}`;
+  document.getElementById('repUrlSub').textContent = `${r.url} / ${r.declaredModel}`;
+
+  const spark = r.cadence.map(h => `<span class="sp-b" style="height:${Math.max(2,h)}px;background:${!r.streamSmooth?(h>=12?'var(--bad-bar)':'var(--warn-bar)'):tierBarCol(tTps)};"></span>`).join('');
+  document.getElementById('repMetrics').innerHTML = `
+    <div class="rm-cell">
+      <div class="rm-lbl">正文首字延迟 (TTFT)</div>
+      <div class="rm-val ${tierTextCls(tTtft)}">${r.ttftText.toFixed(2)}s</div>
+      <div class="rm-sub">${r.ttftThink ? `思考首字 ${r.ttftThink.toFixed(2)}s · 总 ${r.totalSec.toFixed(1)}s` : `无思考块 · 总 ${r.totalSec.toFixed(1)}s`}</div>
+    </div>
+    <div class="rm-cell">
+      <div class="rm-lbl">吐字吞吐与流式</div>
+      <div class="rm-val ${tierTextCls(tTps)}">${r.tps} t/s</div>
+      <div class="rm-sub"><span class="spark">${spark}</span><span style="color:${r.streamSmooth?'var(--ok)':'var(--bad)'};">${r.streamSmooth?'真流式':'疑似假流式'}</span></div>
+    </div>
+    <div class="rm-cell">
+      <div class="rm-lbl">宣称模型保真度</div>
+      <div class="rm-val ${isSpoof?'sp-slow':'sp-fast'}">${authPct.toFixed(1)}%</div>
+      <div class="rm-sub">${r.tokenizerOk ? '分词器计数吻合' : '分词器偏移异常'}</div>
+    </div>
+    <div class="rm-cell">
+      <div class="rm-lbl">综合裁决</div>
+      <div class="rm-val" style="font-size:1.3rem;margin-top:9px;"><span class="status-dual ${r.fpStatus}"><span class="s-dot"></span>${r.fpVerdict}</span></div>
+      <div class="rm-sub mono">实返: ${r.returnedModel}</div>
+    </div>
+  `;
+
+  // 3 Sample Pills
+  document.getElementById('repSamplePills').innerHTML = r.sampleCounts.map((cnt, si) => `
+    <button class="sample-pill-btn ${state.openSampleIdx===si?'open':''}" onclick="toggleRepSample(${si})" data-tip="展开查看样本 ${si+1} 提示词与原始数字序列">
+      <span><strong>样本 ${si+1}</strong> · <span class="mono">${cnt}</span> 个数字</span>
+      <span style="color:var(--ink-3);">${state.openSampleIdx===si?'▴':'▾'}</span>
+    </button>
+  `).join('');
+
+  const dr = document.getElementById('repSampleDrawer');
+  if (state.openSampleIdx !== null) {
+    const si = state.openSampleIdx;
+    const nums = Array.from({length:44}, (_,k)=>((si*97+k*37+r.channelName.length*13)%355)+1).join(', ') + ' …';
+    dr.className = 'sample-expand-drawer open';
+    dr.innerHTML = `<div style="display:flex;justify-content:space-between;margin-bottom:6px;"><strong>样本 ${si+1}（共 ${r.sampleCounts[si]} 个整数）</strong><button class="btn-quiet" style="height:24px;font-size:0.74rem;" onclick="toggleRepSample(${si})">收起</button></div><div style="color:var(--ink-3);margin-bottom:8px;">${SAMPLE_PROMPTS[si]}</div><div class="mono" style="padding:8px 10px;border-radius:7px;background:var(--bg);border:1px solid var(--line);font-size:0.75rem;color:var(--ink-2);">${nums}</div>`;
+  } else dr.className = 'sample-expand-drawer';
+
+  // Dubias Hero Banner
+  const hero = document.getElementById('repDubiasHero');
+  hero.className = 'dubias-hero' + (isSpoof ? ' spoof' : '');
+  hero.innerHTML = `
+    <div>
+      <div class="dh-label">
+        <span>排名第一的库内候选</span>
+        ${isSpoof
+          ? `<span class="status-dual bad" style="font-size:0.74rem;"><span class="s-dot"></span>与宣称 ${r.declaredModel} 不符</span>`
+          : `<span class="status-dual ok" style="font-size:0.74rem;"><span class="s-dot"></span>与宣称模型一致</span>`}
+      </div>
+      <div style="display:flex;align-items:center;gap:18px;">
+        <div>
+          <div class="dh-model mono">${r.fpMatchModel}</div>
+          <div class="dh-family">${r.fpMatchFamily}</div>
+        </div>
+        <canvas class="pixel-brand-canvas" id="repPixelBrand" width="56" height="56"></canvas>
+      </div>
+    </div>
+    <div class="dh-right">
+      <canvas class="fp-mosaic-canvas" id="repMosaic" width="72" height="72" data-tip="由该站 3 轮数字分布向量生成的唯一 8×8 视觉指纹图腾"></canvas>
+      <div>
+        <div class="dh-pct ${isSpoof?'sp-slow':''}">${r.fpConfidence.toFixed(1)}%</div>
+        <div class="dh-pct-sub">置信度 · Dubias 3 轮采样</div>
+      </div>
+    </div>
+  `;
+
+  // Candidate Ranking Table
+  const cands = state.showAllCands ? r.candidates : r.candidates.slice(0, 6);
+  document.getElementById('repCandBoard').innerHTML = cands.map((c, ci) => `
+    <div class="cand-row ${ci===0?'top1':''}">
+      <span class="cand-idx">${ci+1}</span>
+      <span class="cand-name">${c.name}</span>
+      <span class="cand-fam">${c.fam}</span>
+      <div class="cand-bar-track"><div class="cand-bar-fill ${ci===0 && isSpoof?'bad':''}" style="width:${Math.max(c.pct>0?1.5:0, c.pct)}%;"></div></div>
+      <span class="cand-pct">${c.pct.toFixed(1)}%</span>
+    </div>
+  `).join('') + `
+    <div class="cand-more-row">
+      <button class="btn-quiet" style="color:var(--blue);padding:0;" onclick="state.showAllCands=!state.showAllCands;renderSingleReport()">
+        ${state.showAllCands ? '收起列表' : `显示全部 ${r.candidates.length} 项候选（库内共 89 款）`}
+      </button>
+      <span style="font-size:0.74rem;color:var(--ink-3);">置信度为库内相对概率，全部候选合计 100%</span>
+    </div>
+  `;
+
+  // Single-Station 2D + 3D Pelicans
+  document.getElementById('repPelicanDuo').innerHTML = `
+    <div class="exhibit">
+      <div class="mat" onclick="openLightboxForRec('${r.id}','2d','single')" style="cursor:zoom-in;">
+        ${PELICAN_2D[r.svgKey]}
+        <span class="mat-corner">2D SVG · ${r.pelicanNodes} 节点 · ${r.pelicanT2.toFixed(1)}s</span>
+        <div class="mat-tools" onclick="event.stopPropagation()">
+          <button class="mat-btn" onclick="openLightboxForRec('${r.id}','2d','single')">⤢</button>
+        </div>
+      </div>
+    </div>
+    <div class="exhibit">
+      <div class="mat">
+        <canvas id="rep3dCanvas" width="480" height="260" data-q="${r.meshQ}"></canvas>
+        <span class="mat-corner">3D 立体 · 拖拽旋转 · ${r.pelicanT3.toFixed(1)}s</span>
+        <div class="mat-tools">
+          <button class="mat-btn" onclick="openLightboxForRec('${r.id}','3d','single')">⤢</button>
+        </div>
+      </div>
+    </div>
+  `;
+
+  requestAnimationFrame(() => {
+    drawPixelBrand(document.getElementById('repPixelBrand'), r.fpSprite);
+    drawFingerprintMosaic(document.getElementById('repMosaic'), r.fpSeed, isSpoof);
+    kill3D();
+    const c = document.getElementById('rep3dCanvas');
+    if (c) mount3D(c, r.meshQ);
+  });
+}
+
+function toggleRepSample(si) { state.openSampleIdx = state.openSampleIdx === si ? null : si; renderSingleReport(); }
+function exportCurrentReport() {
+  const r = state.records.find(x => x.id === state.activeReportId); if (!r) return;
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(r, null, 2)], {type:'application/json'}));
+  a.download = `modellens-${r.channelName}-${r.declaredModel}.json`; a.click();
+  showToast('已导出单站报告', 'ok');
+}
+
+/* ==========================================================================
+   STANDALONE COMPARE PAGE (专门的中转站横向对比页)
+   ========================================================================== */
+function setCmpGallery(m, btn) {
+  state.cmpGalleryMode = m;
+  btn.parentElement.querySelectorAll('.seg-b').forEach(b=>b.classList.remove('active'));
+  btn.classList.add('active');
+  renderCompareView();
+}
+function toggleCmpStation(chId) {
+  const i = state.cmpSelectedIds.indexOf(chId);
+  if (i >= 0) { if (state.cmpSelectedIds.length > 1) state.cmpSelectedIds.splice(i, 1); else showToast('至少保留 1 个中转站', 'warn'); }
+  else state.cmpSelectedIds.push(chId);
+  renderCompareView();
+}
+function runCompareBatch() {
+  showToast(`已模拟并发重测选中的 ${state.cmpSelectedIds.length} 个中转站`, 'ok');
+  renderCompareView();
+}
+
+function renderCompareView() {
+  document.getElementById('compareChips').innerHTML = `
+    <span style="font-size:0.77rem;color:var(--ink-3);margin-right:4px;">勾选参与对比的站点：</span>
+    ${state.channels.map(c => {
+      const on = state.cmpSelectedIds.includes(c.id);
+      return `<button class="ch-chip ${on?'active':''}" onclick="toggleCmpStation('${c.id}')">${renderBrandIcon(c.brand,c.customIcon)}<span>${c.name}</span></button>`;
+    }).join('')}
+  `;
+
+  const rows = state.cmpSelectedIds.map(id => latestRecordForChannel(id)).filter(Boolean);
+  const maxTot = Math.max(...rows.map(r=>r.totalSec), 5);
+
+  document.getElementById('compareTableBody').innerHTML = rows.map((r, idx) => {
+    const p1 = Math.max(5, Math.round((r.ttftText/maxTot)*100));
+    const p2 = r.thinkDur ? Math.max(4, Math.round((r.thinkDur/maxTot)*100)) : 0;
+    const p3 = Math.max(10, Math.min(100-p1-p2, Math.round((r.outDur/maxTot)*100)));
+    const tTtft = ttftTier(r.ttftText), tTps = tpsTier(r.tps), auth = getAuthPct(r);
+    const spark = r.cadence.map(h=>`<span class="sp-b" style="height:${Math.max(2,h)}px;background:${!r.streamSmooth?(h>=12?'var(--bad-bar)':'var(--warn-bar)'):tierBarCol(tTps)};"></span>`).join('');
+    return `
+      <tr class="b-row" onclick="openReportById('${r.id}')" data-tip="点击打开 ${r.channelName} 的完整独立报告">
+        <td><div style="display:flex;align-items:center;gap:9px;">${renderBrandIcon(r.brand,r.customIcon)}<div><div style="font-weight:600;">${r.channelName} <span class="tag-m">${PROTO_INFO[r.proto].label}</span></div><div class="mono" style="font-size:0.74rem;color:var(--ink-3);">${r.declaredModel}</div></div></div></td>
+        <td>
+          <div class="wf-wrap">
+            <div class="wf-nums mono"><span class="${tierTextCls(tTtft)} nowrap"><strong>${r.ttftText.toFixed(2)}s</strong> 首字</span><span class="nowrap" style="color:var(--ink-3);font-size:0.73rem;">总 ${r.totalSec.toFixed(1)}s</span></div>
+            <div class="wf-bar"><div class="wf-p1" style="width:${p1}%;background:${tierBarCol(tTtft)};opacity:0.42;"></div><div class="wf-p2" style="width:${p2}%;"></div><div class="wf-p3" style="width:${p3}%;background:${tierBarCol(tTps)};"></div></div>
+          </div>
+        </td>
+        <td><div style="display:flex;align-items:center;gap:10px;"><span class="mono nowrap ${tierTextCls(tTps)}" style="font-weight:700;min-width:62px;">${r.tps} t/s</span><span class="spark">${spark}</span><span class="nowrap" style="font-size:0.74rem;color:${r.streamSmooth?'var(--ok)':'var(--bad)'};">${r.streamSmooth?'真流式':'假流式'}</span></div></td>
+        <td><div style="display:inline-flex;align-items:center;gap:9px;"><canvas class="fp-mini-mosaic" id="cmp-mos-${idx}" width="24" height="24"></canvas><span class="mono ${r.fpStatus==='ok'?'sp-fast':'sp-slow'}" style="font-weight:700;">${auth.toFixed(1)}%</span></div></td>
+        <td class="mono nowrap" style="font-size:0.8rem;color:var(--ink-2);">2D ${r.pelicanT2.toFixed(1)}s · 3D ${r.pelicanT3.toFixed(1)}s</td>
+        <td><span class="status-dual ${r.fpStatus}"><span class="s-dot"></span>${r.fpVerdict}</span></td>
+      </tr>`;
+  }).join('');
+
+  document.getElementById('compareGallery').innerHTML = rows.map((r, idx) => `
+    <article class="exhibit">
+      <div class="mat" ${state.cmpGalleryMode==='2d'?`onclick="openLightboxForRec('${r.id}','2d','curtain')" style="cursor:zoom-in;"`:''}>
+        ${state.cmpGalleryMode==='2d' ? PELICAN_2D[r.svgKey] : `<canvas id="cmp3d-${idx}" width="380" height="260" data-q="${r.meshQ}"></canvas>`}
+        <span class="mat-corner">${state.cmpGalleryMode==='2d' ? `2D · ${r.pelicanT2.toFixed(1)}s` : `3D · 拖拽旋转`}</span>
+        <div class="mat-tools" onclick="event.stopPropagation()">
+          ${state.cmpGalleryMode==='2d' ? `<button class="mat-btn" onclick="openLightboxForRec('${r.id}','2d','curtain')" data-tip="与官方基准卷帘对比">卷帘</button>` : ''}
+          <button class="mat-btn" onclick="openLightboxForRec('${r.id}','${state.cmpGalleryMode}','single')" data-tip="放大检视">⤢</button>
+        </div>
+      </div>
+      <div style="display:flex;justify-content:space-between;align-items:center;font-size:0.86rem;">
+        <span style="display:inline-flex;align-items:center;gap:6px;font-weight:600;">${renderBrandIcon(r.brand,r.customIcon)}${r.channelName}</span>
+        <span class="mono" style="font-size:0.76rem;color:var(--ink-3);">${r.declaredModel}</span>
+      </div>
+    </article>
+  `).join('');
+
+  requestAnimationFrame(() => {
+    rows.forEach((r, idx) => drawFingerprintMosaic(document.getElementById(`cmp-mos-${idx}`), r.fpSeed, r.fpStatus !== 'ok'));
+    if (state.cmpGalleryMode === '3d') {
+      kill3D();
+      rows.forEach((r, idx) => { const c = document.getElementById(`cmp3d-${idx}`); if (c) mount3D(c, r.meshQ); });
+    }
+  });
+}
+
+/* ==========================================================================
+   HISTORY LIST (每一条点开即进入对应的独立完整报告页!)
+   ========================================================================== */
+function renderHistory() {
+  document.getElementById('navHistCount').textContent = state.records.length;
+  document.getElementById('historyBody').innerHTML = state.records.map(r => {
+    const auth = getAuthPct(r);
+    return `
+      <tr class="b-row" onclick="openReportById('${r.id}')" data-tip="点击打开 ${r.channelName} (${r.time}) 的完整独立体检报告">
+        <td class="mono">${r.time}</td>
+        <td>
+          <div style="display:flex;align-items:center;gap:9px;">
+            ${renderBrandIcon(r.brand, r.customIcon)}
+            <div>
+              <div style="font-weight:600;">${r.channelName} <span class="tag-m">${PROTO_INFO[r.proto].label}</span></div>
+              <div class="mono" style="font-size:0.74rem;color:var(--ink-3);">${r.declaredModel}</div>
+            </div>
+          </div>
+        </td>
+        <td class="mono nowrap">
+          <span class="${tierTextCls(ttftTier(r.ttftText))}" style="font-weight:600;">${r.ttftText.toFixed(2)}s</span>
+          <span style="color:var(--ink-4);margin:0 5px;">/</span>
+          <span class="${tierTextCls(tpsTier(r.tps))}" style="font-weight:600;">${r.tps} t/s</span>
+        </td>
+        <td class="mono nowrap ${r.fpStatus==='ok'?'sp-fast':'sp-slow'}" style="font-weight:700;">${auth.toFixed(1)}%</td>
+        <td><span class="tag-m">${EFF_LBL[r.effortUsed]}</span></td>
+        <td><span class="status-dual ${r.fpStatus}"><span class="s-dot"></span>${r.fpVerdict}</span></td>
+      </tr>
+    `;
+  }).join('') || `<tr><td colspan="6" style="padding:36px 0;text-align:center;color:var(--ink-3);">暂无检测记录</td></tr>`;
+}
+
+function confirmClearHist() {
+  document.getElementById('dlgTitle').textContent = '清空所有检测记录';
+  document.getElementById('dlgBody').innerHTML = `<p style="margin:0;color:var(--ink-2);font-size:0.87rem;">将永久清空 ${state.records.length} 条本地历史记录，是否确认？</p>`;
+  document.getElementById('dlgFoot').innerHTML = `<button class="btn-quiet" onclick="closeModal('dlgModal')">取消</button><button class="btn-line" style="color:var(--bad);border-color:var(--bad);" onclick="state.records=[];renderHistory();renderLeaderboard();closeModal('dlgModal');showToast('已清空记录','info')">确认清空</button>`;
+  document.getElementById('dlgModal').classList.add('open');
+}
+
+/* ==========================================================================
+   3D RENDERER, LIGHTBOX, SUPPLIERS, SMART BASE64 PARSER, APPEARANCE, TOOLTIP
+   ========================================================================== */
+const rafs = [];
+function kill3D() { while (rafs.length) cancelAnimationFrame(rafs.pop()); }
+function buildShadedMesh(q) {
+  const polys=[], lines=[], dark=document.documentElement.dataset.theme==='dark';
+  const frameCol = q==='degraded' ? '#8E8E98' : (dark ? '#E4E4E7' : '#18181B');
+  const wheel=(cx,cy,cz,r)=>{ const n=q==='degraded'?7:24; for(let i=0;i<n;i++){ const a1=i/n*Math.PI*2,a2=(i+1)/n*Math.PI*2; lines.push([[cx+Math.cos(a1)*r,cy+Math.sin(a1)*r,cz],[cx+Math.cos(a2)*r,cy+Math.sin(a2)*r,cz],frameCol,3]); if(q!=='degraded'&&i%3===0) lines.push([[cx,cy,cz],[cx+Math.cos(a1)*r,cy+Math.sin(a1)*r,cz],dark?'rgba(255,255,255,0.2)':'rgba(9,9,11,0.18)',0.9]); }};
+  const box=(cx,cy,cz,sx,sy,sz,rgb)=>{ const hx=sx/2,hy=sy/2,hz=sz/2,v=[[cx-hx,cy-hy,cz-hz],[cx+hx,cy-hy,cz-hz],[cx+hx,cy+hy,cz-hz],[cx-hx,cy+hy,cz-hz],[cx-hx,cy-hy,cz+hz],[cx+hx,cy-hy,cz+hz],[cx+hx,cy+hy,cz+hz],[cx-hx,cy+hy,cz+hz]]; [[0,1,2,3],[4,5,6,7],[0,1,5,4],[2,3,7,6],[1,2,6,5],[0,3,7,4]].forEach(f=>polys.push({pts:f.map(i=>v[i]),rgb})); };
+  const clay=dark?[225,225,232]:[250,250,252], clay2=dark?[190,190,202]:[232,232,238];
+  if (q==='degraded') { wheel(-54,42,16,25); wheel(52,29,-18,19); lines.push([[-54,42,16],[0,14,0],frameCol,2.5],[[0,14,0],[52,29,-18],frameCol,2.5]); box(-4,-22,4,40,22,22,clay2); box(30,-47,0,18,18,16,clay2); box(54,-45,0,30,8,7,[190,18,60]); return {polys,lines}; }
+  wheel(-58,42,0,31); wheel(58,42,0,31);
+  lines.push([[-58,42,0],[0,42,0],frameCol,3.4],[[0,42,0],[40,-4,0],frameCol,3.4],[[40,-4,0],[-20,-4,0],frameCol,3.4],[[-20,-4,0],[-58,42,0],frameCol,3.4],[[58,42,0],[35,-24,0],frameCol,3.4],[[35,-24,-22],[35,-24,22],frameCol,3.6],[[-10,0,-8],[0,36,-10],frameCol,2.6],[[-10,0,8],[8,28,10],frameCol,2.6]);
+  box(-22,-13,0,24,5,11,dark?[230,230,236]:[40,40,46]); box(-12,-24,0,56,28,30,clay); box(-46,-26,0,18,11,16,clay2); box(6,-26,-19,44,13,6,clay2); box(6,-26,19,44,13,6,clay2); box(18,-46,0,15,28,15,clay); box(26,-64,0,21,17,17,clay); box(60,-64,0,48,6,9,clay2); box(56,-54,0,42,15,13,clay2);
+  return {polys,lines};
+}
+function mount3D(canvas, q) {
+  const ctx=canvas.getContext('2d'); let rotY=-0.45,rotX=0.22,velY=0.006,drag=false,lx=0,ly=0;
+  canvas.onpointerdown=e=>{drag=true;lx=e.clientX;ly=e.clientY;velY=0;canvas.setPointerCapture(e.pointerId);};
+  canvas.onpointermove=e=>{if(!drag)return;const dx=(e.clientX-lx)*0.012;rotY+=dx;velY=dx*0.65;rotX=Math.max(-0.85,Math.min(0.85,rotX+(e.clientY-ly)*0.01));lx=e.clientX;ly=e.clientY;};
+  canvas.onpointerup=()=>{drag=false;};
+  const xform=pt=>{let[x,y,z]=pt;const cy=Math.cos(rotY),sy=Math.sin(rotY),x1=x*cy-z*sy,z1=x*sy+z*cy,cx=Math.cos(rotX),sx=Math.sin(rotX);return[x1,y*cx-z1*sx,y*sx+z1*cx];};
+  const proj=v=>{const fov=330,sc=fov/(fov+v[2]+130);return[canvas.width/2+v[0]*sc*1.38,canvas.height/2+v[1]*sc*1.38+14,v[2]];};
+  function frame(){
+    if(!document.body.contains(canvas))return;
+    if(!drag){rotY+=velY;velY=velY*0.96+0.0055*0.04;}
+    const scene=buildShadedMesh(q),dark=document.documentElement.dataset.theme==='dark';
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    ctx.fillStyle=dark?'rgba(0,0,0,0.5)':'rgba(9,9,11,0.06)';
+    ctx.beginPath();ctx.ellipse(canvas.width/2,canvas.height-26,canvas.width*0.29,10,0,0,Math.PI*2);ctx.fill();
+    const items=[],ld=[-0.4,-0.75,-0.52];
+    scene.lines.forEach(l=>{const p1=proj(xform(l[0])),p2=proj(xform(l[1]));items.push({z:(p1[2]+p2[2])/2,t:'l',p1,p2,c:l[2],w:l[3]});});
+    scene.polys.forEach(p=>{const tv=p.pts.map(xform);const ax=tv[1][0]-tv[0][0],ay=tv[1][1]-tv[0][1],az=tv[1][2]-tv[0][2],bx=tv[2][0]-tv[0][0],by=tv[2][1]-tv[0][1],bz=tv[2][2]-tv[0][2];let nx=ay*bz-az*by,ny=az*bx-ax*bz,nz=ax*by-ay*bx,len=Math.hypot(nx,ny,nz)||1;const sh=0.68+Math.abs((nx*ld[0]+ny*ld[1]+nz*ld[2])/len)*0.34,ps=tv.map(proj);items.push({z:ps.reduce((s,pt)=>s+pt[2],0)/ps.length,t:'p',ps,col:`rgb(${Math.min(255,Math.round(p.rgb[0]*sh))},${Math.min(255,Math.round(p.rgb[1]*sh))},${Math.min(255,Math.round(p.rgb[2]*sh))})`});});
+    items.sort((a,b)=>b.z-a.z);
+    items.forEach(d=>{if(d.t==='l'){ctx.strokeStyle=d.c;ctx.lineWidth=d.w;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(d.p1[0],d.p1[1]);ctx.lineTo(d.p2[0],d.p2[1]);ctx.stroke();}else{ctx.fillStyle=d.col;ctx.strokeStyle=dark?'rgba(255,255,255,0.12)':'rgba(9,9,11,0.16)';ctx.lineWidth=0.8;ctx.beginPath();d.ps.forEach((pt,i)=>i===0?ctx.moveTo(pt[0],pt[1]):ctx.lineTo(pt[0],pt[1]));ctx.closePath();ctx.fill();ctx.stroke();}});
+    rafs.push(requestAnimationFrame(frame));
+  }
+  rafs.push(requestAnimationFrame(frame));
+}
+
+let lb={recId:'rec1',kind:'2d',mode:'single',zoom:1};
+function openLightboxForRec(recId,kind,mode='single'){
+  lb={recId,kind,mode,zoom:1};
+  const r=state.records.find(x=>x.id===recId)||state.records[0];
+  document.getElementById('lbTitle').textContent=`${r.channelName} · ${r.declaredModel}`;
+  document.getElementById('lbTag').textContent=kind==='2d'?`2D · ${r.pelicanT2.toFixed(1)}s`:`3D · ${r.pelicanT3.toFixed(1)}s`;
+  document.getElementById('lbM2').style.display=(kind==='2d' && state.view==='compare')?'inline-block':'none';
+  document.getElementById('lightboxModal').classList.add('open');
+  setLbMode(kind==='3d'&&mode==='curtain'?'single':mode);
+}
+function setLbMode(m){
+  lb.mode=m; ['single','curtain','code'].forEach((k,i)=>document.getElementById('lbM'+(i+1)).classList.toggle('active',k===m));
+  const r=state.records.find(x=>x.id===lb.recId)||state.records[0], base=state.records[0];
+  const vis=document.getElementById('lbVisualPane'), code=document.getElementById('lbCodePane');
+  if(m==='code'){vis.style.display='none';code.style.display='block';document.getElementById('lbCodePre').textContent=lb.kind==='2d'?PELICAN_2D[r.svgKey]:`// 3D Shaded Mesh (${r.declaredModel})`;return;}
+  vis.style.display='block';code.style.display='none';
+  const stage=document.getElementById('lbStage');
+  document.getElementById('lbZoomGrp').style.display=(lb.kind==='2d'&&m==='single')?'flex':'none';
+  if(m==='single'){
+    document.getElementById('lbHint').textContent=lb.kind==='2d'?'支持缩放至 260%':'拖拽 360° 惯性旋转';
+    if(lb.kind==='2d') stage.innerHTML=`<div id="lbZ" style="width:82%;height:82%;display:grid;place-items:center;transition:transform 150ms var(--ease);">${PELICAN_2D[r.svgKey]}</div>`;
+    else { stage.innerHTML=`<canvas id="lb3dA" width="880" height="440" style="width:100%;height:100%;cursor:grab;"></canvas>`; requestAnimationFrame(()=>mount3D(document.getElementById('lb3dA'),r.meshQ)); }
+  } else {
+    document.getElementById('lbHint').textContent=`左：${base.channelName} · 右：${r.channelName}`;
+    stage.innerHTML=`<div class="curtain-layer">${PELICAN_2D[r.svgKey]}</div><div class="curtain-layer" id="curtainClip" style="clip-path:inset(0 50% 0 0);background:var(--bg-stage);">${PELICAN_2D[base.svgKey]}</div><div class="curtain-handle" id="curtainHandle" style="left:50%;"><div class="curtain-knob">◂▸</div></div><span class="mat-corner" style="left:12px;">${base.channelName}</span><span class="mat-corner" style="left:auto;right:12px;">${r.channelName}</span>`;
+    initCurtainDrag(stage);
+  }
+}
+function initCurtainDrag(stage){const h=document.getElementById('curtainHandle'),c=document.getElementById('curtainClip');let a=false;const mv=x=>{const r=stage.getBoundingClientRect(),p=Math.max(4,Math.min(96,((x-r.left)/r.width)*100));h.style.left=p+'%';c.style.clipPath=`inset(0 ${100-p}% 0 0)`;};h.onpointerdown=e=>{a=true;h.setPointerCapture(e.pointerId);};h.onpointermove=e=>{if(a)mv(e.clientX);};h.onpointerup=()=>{a=false;};stage.onclick=e=>{if(lb.mode==='curtain')mv(e.clientX);};}
+function zoomLb(d){lb.zoom=Math.max(0.6,Math.min(2.6,lb.zoom+d));const el=document.getElementById('lbZ');if(el)el.style.transform=`scale(${lb.zoom})`;document.getElementById('lbZoomTxt').textContent=Math.round(lb.zoom*100)+'%';}
+function resetLbZoom(){lb.zoom=1;zoomLb(0);}
+function toggleLbChecker(){document.getElementById('lbStage').classList.toggle('checker');}
+function downloadLb(){const r=state.records.find(x=>x.id===lb.recId)||state.records[0],a=document.createElement('a');a.href=URL.createObjectURL(new Blob([PELICAN_2D[r.svgKey]],{type:'image/svg+xml'}));a.download=`pelican-${r.declaredModel}.svg`;a.click();showToast('已下载 SVG','ok');}
+
+/* Smart Paste / Base64 / Supplier Modal */
+function tryDecodeBase64Key(token){if(!token||token.length<20||token.length>260||!/^[A-Za-z0-9+/=_-]+$/.test(token))return null;try{const std=token.replace(/-/g,'+').replace(/_/g,'/'),pad=std.length%4===0?std:std+'='.repeat(4-(std.length%4)),dec=atob(pad).trim();if(/^(sk-[A-Za-z0-9_-]{12,}|AIza[0-9A-Za-z_-]{20,}|cr_[A-Za-z0-9_-]{12,})/.test(dec))return dec;if(/https?:\/\/[^\s]+/.test(dec)&&/(sk-|AIza|cr_)/.test(dec))return dec;}catch(e){}return null;}
+function parseSmartBlob(text,silent=true){
+  const pillsEl=document.getElementById('parsedPills'); if(!text||!text.trim()){if(!silent)pillsEl.className='parsed-pills';return false;}
+  let working=text,b64=false;
+  for(const tk of text.split(/[\s"'`,;:{}()[\]]+/).filter(Boolean)){if(/^(sk-|AIza|https?:)/i.test(tk))continue;const dec=tryDecodeBase64Key(tk);if(dec){working+='\n'+dec;b64=true;}}
+  const um=working.match(/https?:\/\/[A-Za-z0-9.-]+(?::\d+)?(?:\/[^\s"'`,;)}\]]*)?/i); let url=um?um[0].replace(/[.,;:]+$/,''):'';
+  const km=working.match(/\b(sk-ant-[A-Za-z0-9_-]{12,}|sk-proj-[A-Za-z0-9_-]{12,}|sk-[A-Za-z0-9_-]{14,}|AIza[0-9A-Za-z_-]{20,}|cr_[A-Za-z0-9_-]{12,})\b/); const key=km?km[1]:'';
+  let proto=null; if(/\/messages\b/i.test(url)||/anthropic/i.test(working)||/^sk-ant-/i.test(key))proto='anthropic'; else if(/\/responses\b/i.test(url)||/responses/i.test(working))proto='responses'; else if(url||key)proto='openai';
+  if(url)url=url.replace(/\/(chat\/completions|responses|messages)\/?$/i,'');
+  let suggested=''; if(url){try{const h=new URL(url).hostname.replace(/^api\./,'').split('.')[0];suggested=h.charAt(0).toUpperCase()+h.slice(1);}catch(e){}}
+  if(!url&&!key){pillsEl.className='parsed-pills open';pillsEl.innerHTML=`<span class="p-badge warn">未识别出有效 URL 或密钥</span>`;return false;}
+  const badges=[];
+  if(url){document.getElementById('sUrl').value=url;updateSupUrlHint();badges.push(`<span class="p-badge ok">✓ URL: ${url}</span>`);}
+  if(key){document.getElementById('sKey').value=key;badges.push(`<span class="p-badge ok">✓ 密钥${b64?' (Base64已解码)':''}: ${key.slice(0,10)}…${key.slice(-4)}</span>`);}
+  if(proto){setSupProto(proto,document.querySelector(`#sProtoSeg [data-p="${proto}"]`));badges.push(`<span class="p-badge ok">✓ ${PROTO_INFO[proto].label}</span>`);if(proto==='responses'||proto==='openai')pickBuiltinIcon('openai');else pickBuiltinIcon('anthropic');}
+  if(suggested&&!document.getElementById('sName').value.trim())document.getElementById('sName').value=suggested;
+  pillsEl.className='parsed-pills open';pillsEl.innerHTML=badges.join(''); return true;
+}
+function onFieldSmartPaste(e){const p=(e.clipboardData||window.clipboardData)?.getData('text')||'';if(!p)return;if(p.includes('\n')||(/https?:\/\//i.test(p)&&/(sk-|AIza|cr_)/i.test(p))||!!tryDecodeBase64Key(p.trim())){e.preventDefault();document.getElementById('smartPasteBox').value=p;if(parseSmartBlob(p,false))showToast('已自动拆分 URL、密钥与协议','ok');}}
+async function readClipboardAndParse(){try{const t=await navigator.clipboard.readText();if(!t.trim()){showToast('剪贴板为空','warn');return;}document.getElementById('smartPasteBox').value=t;if(parseSmartBlob(t,false))showToast('已从剪贴板识别填入','ok');}catch(e){showToast('请直接 Cmd+V 粘贴到上方文本框','warn');document.getElementById('smartPasteBox').focus();}}
+function fillBase64Demo(){const b64=btoa('sk-demo-base64-0000000000000005');const txt=`【满血 GPT-5.4 Responses 中转分享】\n地址：https://gpt-turbo.example.com/v1/responses\n密钥(Base64)：${b64}`;document.getElementById('smartPasteBox').value=txt;parseSmartBlob(txt,false);showToast('已自动解码 Base64 密钥并识别 OpenAI Responses','ok');}
+
+function openSupplierModal(editId=null){
+  const ch=editId?state.channels.find(c=>c.id===editId):null;
+  state.supModal={editId,proto:ch?ch.proto:'responses',brand:ch?ch.brand:'openai',customIconData:ch?ch.customIcon:null,fetchedList:[]};
+  document.getElementById('supTitleText').textContent=ch?`编辑 · ${ch.name}`:'自定义供应商';
+  document.getElementById('supSubmitBtn').textContent=ch?'保存':'添加';
+  document.getElementById('smartPasteBox').value='';document.getElementById('parsedPills').className='parsed-pills';
+  document.getElementById('sName').value=ch?ch.name:'';document.getElementById('sUrl').value=ch?ch.url:'';
+  document.getElementById('sTrialModel').value='';document.getElementById('sKey').value=ch?ch.key:'';
+  document.getElementById('sKey').type='password';document.getElementById('sKeyToggle').textContent='显示';
+  document.getElementById('sKeyAlias').value=ch?(ch.keyAlias||''):'';document.getElementById('sModels').value=ch?ch.models.join(', '):'';
+  document.getElementById('supProbeStrip').className='probe-res-strip';document.getElementById('fetchedTray').classList.remove('open');document.getElementById('builtinIconTray').classList.remove('open');
+  setSupProto(state.supModal.proto,document.querySelector(`#sProtoSeg [data-p="${state.supModal.proto}"]`));
+  renderSupIconPreview();renderBuiltinIcons();updateSupUrlHint();
+  document.getElementById('supplierModal').classList.add('open');
+}
+function setSupProto(p,btn){state.supModal.proto=p;document.querySelectorAll('#sProtoSeg .seg-b').forEach(b=>b.classList.remove('active'));if(btn)btn.classList.add('active');updateSupUrlHint();}
+function updateSupUrlHint(){const raw=document.getElementById('sUrl').value,el=document.getElementById('sUrlPreview');if(!raw.trim()){el.style.display='none';return;}el.style.display='block';el.textContent=`直连终点 → ${normUrl(raw,state.supModal.proto)}`;}
+function simDetectProto(){const btn=document.getElementById('btnDetectProto'),strip=document.getElementById('supProbeStrip');btn.textContent='检测中…';strip.className='probe-res-strip open';strip.innerHTML=`<span class="p-badge">试探中…</span>`;setTimeout(()=>{btn.textContent='检测协议';strip.innerHTML=`<span class="p-badge ok">✓ OpenAI 兼容 112ms</span><span class="p-badge ok">✓ OpenAI Responses 126ms</span><span class="p-badge bad">✕ Anthropic 404</span>`;showToast('协议检测完成','ok');},460);}
+function simTestEachModel(){const raw=document.getElementById('sModels').value.trim(),trial=document.getElementById('sTrialModel').value.trim(),list=trial?[trial]:raw.split(',').map(s=>s.trim()).filter(Boolean);if(!list.length){showToast('请先填入模型 ID','warn');return;}const strip=document.getElementById('supProbeStrip');strip.className='probe-res-strip open';strip.innerHTML=list.map(m=>`<span class="p-badge">探测 ${m}…</span>`).join('');setTimeout(()=>{strip.innerHTML=list.map((m,i)=>`<span class="p-badge ok">✓ ${m} · ${Math.round(125+i*50+Math.random()*65)}ms</span>`).join('');showToast('检测完成','ok');},500);}
+function toggleSupKey(){const inp=document.getElementById('sKey'),btn=document.getElementById('sKeyToggle'),s=inp.type==='password';inp.type=s?'text':'password';btn.textContent=s?'隐藏':'显示';}
+function renderSupIconPreview(){const h=renderBrandIcon(state.supModal.brand,state.supModal.customIconData);document.getElementById('sIconPreview').innerHTML=h;document.getElementById('supIconHead').innerHTML=h;}
+function renderBuiltinIcons(){document.getElementById('builtinIconTray').innerHTML=BUILTIN_BRANDS.map(([k,l])=>`<button type="button" class="icon-opt ${!state.supModal.customIconData&&state.supModal.brand===k?'active':''}" onclick="pickBuiltinIcon('${k}')">${BRAND_SVG[k]}<span>${l}</span></button>`).join('');}
+function pickBuiltinIcon(k){state.supModal.brand=k;state.supModal.customIconData=null;renderSupIconPreview();renderBuiltinIcons();}
+function toggleBuiltinIcons(){document.getElementById('builtinIconTray').classList.toggle('open');}
+function handleIconUpload(inp){const f=inp.files?.[0];if(!f)return;const r=new FileReader();r.onload=()=>{state.supModal.customIconData=r.result;renderSupIconPreview();renderBuiltinIcons();showToast('已载入图标','ok');};r.readAsDataURL(f);}
+function simFetchIcon(){pickBuiltinIcon('openai');showToast('已按域名匹配图标','ok');}
+function fetchModelsIntoTray(){
+  const btn=document.getElementById('btnFetchModels');btn.textContent='获取中…';
+  setTimeout(()=>{btn.textContent='获取模型';
+    state.supModal.fetchedList=['gpt-5.4','gpt-5.4-mini','gpt-5.2','o3','o3-mini','o4-mini','gpt-4o','gemini-2.5-pro','deepseek-r1'];
+    document.getElementById('fetchedSearch').value='';document.getElementById('fetchedTray').classList.add('open');renderFetchedChips();
+    showToast(`已拉取 ${state.supModal.fetchedList.length} 个模型，点击下方标签按需填入`,'info');
+  },400);
+}
+function renderFetchedChips(){
+  const kw=(document.getElementById('fetchedSearch').value||'').trim().toLowerCase(),picked=new Set(document.getElementById('sModels').value.split(',').map(s=>s.trim()).filter(Boolean));
+  const filtered=state.supModal.fetchedList.filter(m=>m.toLowerCase().includes(kw));
+  document.getElementById('fetchedCountLbl').textContent=`已拉取 ${state.supModal.fetchedList.length} 个模型（已选 ${picked.size}）· 点击填入`;
+  document.getElementById('fetchedChips').innerHTML=filtered.map(m=>`<button type="button" class="model-pick-chip ${picked.has(m)?'picked':''}" onclick="toggleModelPick('${m}')">${picked.has(m)?'✓ ':'+ '}${m}</button>`).join('');
+}
+function syncFetchedChipStates(){if(document.getElementById('fetchedTray').classList.contains('open'))renderFetchedChips();}
+function toggleModelPick(m){const list=document.getElementById('sModels').value.split(',').map(s=>s.trim()).filter(Boolean);const i=list.indexOf(m);if(i>=0)list.splice(i,1);else list.push(m);document.getElementById('sModels').value=list.join(', ');renderFetchedChips();}
+function closeFetchedTray(){document.getElementById('fetchedTray').classList.remove('open');}
+function toggleDisclosure(id,btn){document.getElementById(id).classList.toggle('open');btn.classList.toggle('open');}
+function saveSupplier(){
+  const name=document.getElementById('sName').value.trim(),url=document.getElementById('sUrl').value.trim(),key=document.getElementById('sKey').value.trim(),keyAlias=document.getElementById('sKeyAlias').value.trim();
+  const models=document.getElementById('sModels').value.split(',').map(s=>s.trim()).filter(Boolean);
+  if(!name||!url){showToast('请填写名称与 Base URL','warn');return;}
+  const fm=models.length?models:['gpt-5.4'];
+  if(state.supModal.editId){const ch=state.channels.find(c=>c.id===state.supModal.editId);Object.assign(ch,{name,url,key:key||ch.key,keyAlias,proto:state.supModal.proto,brand:state.supModal.brand,customIcon:state.supModal.customIconData,models:fm});}
+  else {const newId='ch'+Date.now(); state.channels.push({id:newId,name,url,key:key||'sk-local-8842',keyAlias,proto:state.supModal.proto,brand:state.supModal.brand,customIcon:state.supModal.customIconData,models:fm,keyVis:false}); state.homeChId=newId; state.homeModel=fm[0];}
+  closeModal('supplierModal'); renderHomeLaunchpad(); renderChannels(); showToast('已保存供应商，可直接点「立即检测」','ok');
+}
+
+function setChView(m,btn){state.chView=m;btn.parentElement.querySelectorAll('.seg-b').forEach(b=>b.classList.remove('active'));btn.classList.add('active');renderChannels();}
+function eyeSvg(open){return open?`<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>`:`<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>`;}
+function renderChannels(){
+  const root=document.getElementById('channelsRoot');
+  if(state.chView==='table'){
+    root.innerHTML=`<div class="bench-wrap"><table class="bench-table"><thead><tr><th>供应商</th><th>协议</th><th>Base URL</th><th>API 密钥</th><th>模型</th><th>操作</th></tr></thead><tbody>${state.channels.map(ch=>`<tr class="b-row" style="cursor:default;"><td><div style="display:flex;align-items:center;gap:9px;">${renderBrandIcon(ch.brand,ch.customIcon)}<div><div style="font-weight:600;">${ch.name}</div>${ch.keyAlias?`<div style="font-size:0.73rem;color:var(--ink-3);">${ch.keyAlias}</div>`:''}</div></div></td><td><span class="tag-m">${PROTO_INFO[ch.proto].label}</span></td><td class="mono" style="font-size:0.78rem;color:var(--ink-3);">${ch.url}</td><td><div style="display:inline-flex;align-items:center;gap:5px;" class="mono"><span style="font-size:0.79rem;user-select:all;">${chunkKey(ch.key,ch.keyVis)}</span><button class="btn-icon" style="width:26px;height:26px;" onclick="toggleChKey('${ch.id}')" data-tip="${ch.keyVis?'闭眼隐藏':'睁眼查看明文'}">${eyeSvg(ch.keyVis)}</button><button class="btn-icon" style="width:26px;height:26px;" onclick="copyVal('${ch.key}')" data-tip="复制"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button></div></td><td class="mono" style="font-size:0.78rem;color:var(--ink-3);">${ch.models.length} 款</td><td><button class="btn-quiet" onclick="quickRetestStation('${ch.id}','${ch.models[0]}')">去检测</button><button class="btn-quiet" onclick="openSupplierModal('${ch.id}')">编辑</button><button class="btn-danger-quiet" onclick="confirmDelCh('${ch.id}')">删除</button></td></tr>`).join('')}</tbody></table></div>`;
+  } else {
+    root.innerHTML=`<div style="display:grid;grid-template-columns:repeat(2,1fr);gap:24px;margin-top:12px;">${state.channels.map(ch=>`<div style="padding:16px 0;border-bottom:1px solid var(--line);display:flex;flex-direction:column;gap:9px;"><div style="display:flex;justify-content:space-between;align-items:center;"><div style="display:flex;align-items:center;gap:8px;">${renderBrandIcon(ch.brand,ch.customIcon)}<strong>${ch.name}</strong><span class="tag-m">${PROTO_INFO[ch.proto].label}</span></div><div><button class="btn-quiet" onclick="quickRetestStation('${ch.id}','${ch.models[0]}')">去检测</button><button class="btn-quiet" onclick="openSupplierModal('${ch.id}')">编辑</button></div></div><div class="mono" style="font-size:0.77rem;color:var(--ink-3);">${ch.url}</div><div style="display:inline-flex;align-items:center;gap:6px;" class="mono"><span style="font-size:0.79rem;">${chunkKey(ch.key,ch.keyVis)}</span><button class="btn-icon" style="width:24px;height:24px;" onclick="toggleChKey('${ch.id}')">${eyeSvg(ch.keyVis)}</button></div><div style="display:flex;gap:6px;flex-wrap:wrap;">${ch.models.map(m=>`<span class="tag-m">${m}</span>`).join('')}</div></div>`).join('')}</div>`;
+  }
+}
+function toggleChKey(id){const c=state.channels.find(x=>x.id===id);if(c)c.keyVis=!c.keyVis;renderChannels();}
+function confirmDelCh(id){const c=state.channels.find(x=>x.id===id);document.getElementById('dlgTitle').textContent='移除供应商';document.getElementById('dlgBody').innerHTML=`<p style="margin:0;color:var(--ink-2);font-size:0.87rem;">确定移除 <strong>${c.name}</strong> 吗？</p>`;document.getElementById('dlgFoot').innerHTML=`<button class="btn-quiet" onclick="closeModal('dlgModal')">取消</button><button class="btn-line" style="color:var(--bad);border-color:var(--bad);" onclick="state.channels=state.channels.filter(x=>x.id!=='${id}');closeModal('dlgModal');renderHomeLaunchpad();renderChannels();showToast('已移除','info')">确认移除</button>`;document.getElementById('dlgModal').classList.add('open');}
+
+function applyTheme(t){
+  document.documentElement.dataset.theme=t;
+  document.querySelectorAll('[data-t]').forEach(e=>e.classList.toggle('active',e.dataset.t===t));
+  document.getElementById('themeIcon').innerHTML=t==='dark'?`<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>`:t==='warm'?`<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/><path d="M19 3v4M21 5h-4"/>`:`<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>`;
+  if(state.view==='report'){const r=state.records.find(x=>x.id===state.activeReportId);if(r)requestAnimationFrame(()=>drawPixelBrand(document.getElementById('repPixelBrand'),r.fpSprite));}
+}
+function cycleTheme(){const arr=['light','dark','warm'];const n=arr[(arr.indexOf(document.documentElement.dataset.theme||'light')+1)%3];applyTheme(n);showToast(`已切换：${{light:'画报纯白',dark:'暗房极黑',warm:'博物暖纸'}[n]}`,'info');}
+function applyTexture(x){document.documentElement.dataset.texture=x;document.querySelectorAll('[data-tex]').forEach(e=>e.classList.toggle('active',e.dataset.tex===x));}
+function applyDensity(x){document.documentElement.dataset.density=x;document.querySelectorAll('[data-den]').forEach(e=>e.classList.toggle('active',e.dataset.den===x));}
+function applyScale(x){document.documentElement.dataset.scale=x;document.querySelectorAll('[data-sc]').forEach(e=>e.classList.toggle('active',e.dataset.sc===x));}
+function checkDir(val){
+  const inp=document.getElementById('dirInput'),b=document.getElementById('dirBadge'),h=document.getElementById('dirHint'),v=val.trim().replace(/\/+$/,'');
+  if(['','/','/System','/etc','/usr','/bin','/var'].includes(v)||v.includes('..')||!v.startsWith('/')){inp.classList.add('error');b.className='status-dual bad';b.innerHTML=`<span class="s-dot"></span>已拦截非法路径`;h.style.color='var(--bad)';h.textContent='禁止系统敏感目录或相对路径 ..';return;}
+  inp.classList.remove('error');b.className='status-dual ok';b.innerHTML=`<span class="s-dot"></span>自动套层隔离`;h.style.color='var(--ok)';
+  h.innerHTML=`实际写入：<code class="mono" style="font-weight:600;">${v.endsWith('/ModelLens-Data')?v:v+'/ModelLens-Data'}/</code>`;
+}
+
+const tipEl=document.getElementById('tooltip'); let tipTimer=null,tipNode=null,lastHide=0;
+function placeTip(el){const txt=el.getAttribute('data-tip');if(!txt)return;tipEl.textContent=txt;tipEl.classList.add('show');const r=el.getBoundingClientRect(),tw=tipEl.offsetWidth,th=tipEl.offsetHeight;let top=r.top-th-8;if(top<8)top=r.bottom+8;tipEl.style.top=top+'px';tipEl.style.left=Math.max(10,Math.min(window.innerWidth-tw-10,r.left+r.width/2-tw/2))+'px';}
+function hideTip(w){clearTimeout(tipTimer);tipTimer=null;if(tipEl.classList.contains('show')&&w)lastHide=Date.now();tipNode=null;tipEl.classList.remove('show');}
+document.addEventListener('mouseover',e=>{const el=e.target.closest('[data-tip]');if(!el){hideTip(true);return;}if(el===tipNode)return;clearTimeout(tipTimer);tipNode=el;tipTimer=setTimeout(()=>{if(tipNode===el&&document.body.contains(el))placeTip(el);},(Date.now()-lastHide<300)?150:500);});
+document.addEventListener('mouseout',e=>{if(tipNode&&!tipNode.contains(e.relatedTarget))hideTip(true);});
+document.addEventListener('mousedown',()=>hideTip(false));
+document.addEventListener('scroll',()=>hideTip(false),true);
+
+function closeModal(id){document.getElementById(id).classList.remove('open');}
+function copyVal(t){navigator.clipboard?.writeText(t).catch(()=>{});showToast('已复制 API 密钥','ok');}
+function showToast(msg,type='info'){const st=document.getElementById('toasts'),el=document.createElement('div'),col=type==='ok'?'var(--ok)':type==='warn'?'var(--warn)':'var(--ink)';el.className='toast-item';el.innerHTML=`<span class="s-dot" style="background:${col};"></span><span>${msg}</span>`;st.appendChild(el);setTimeout(()=>{el.style.opacity='0';el.style.transition='opacity 180ms';setTimeout(()=>el.remove(),200);},2600);}
+document.addEventListener('keydown',e=>{if(e.key==='Escape')document.querySelectorAll('.modal-mask.open').forEach(m=>m.classList.remove('open'));});
+document.querySelectorAll('.modal-mask').forEach(m=>m.addEventListener('click',e=>{if(e.target===m)m.classList.remove('open');}));
+
+// Boot
+renderHomeLaunchpad();
+renderHistory();
+renderChannels();
+bootHeroAmbient();
+requestAnimationFrame(updateNavSlider);
+</script>
+</body>
+</html>

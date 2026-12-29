@@ -1,0 +1,36 @@
+# Compiled binaries & Go build artifacts
+/modellens
+/modellens.exe
+*.exe
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+
+# Frontend dependencies & build outputs
+web/node_modules/
+web/dist/
+web/*.tsbuildinfo
+
+# Local runtime data, databases & logs
+ModelLens-Data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.log
+
+# Environment & local secrets
+.env
+.env.local
+.env.*.local
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo

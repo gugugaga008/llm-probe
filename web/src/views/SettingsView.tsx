@@ -1,0 +1,349 @@
+import React, { useEffect, useState } from 'react';
+import { api } from '../api/client';
+import type { DBStats, DensityMode, LibraryInfo, ProxyConfig, ScaleMode, TextureMode, ThemeMode } from '../types';
+
+interface SettingsViewProps {
+  theme: ThemeMode;
+  texture: TextureMode;
+  density: DensityMode;
+  scale: ScaleMode;
+  backupDir: string;
+  isolatedDir: string;
+  stats: DBStats;
+  library: LibraryInfo;
+  proxy: ProxyConfig;
+  onTheme: (t: ThemeMode) => void;
+  onTexture: (t: TextureMode) => void;
+  onDensity: (d: DensityMode) => void;
+  onScale: (s: ScaleMode) => void;
+  onBackupDirChange: (d: string) => void;
+  onLibraryUpdate: (lib: LibraryInfo) => void;
+  onProxySave: (mode: 'auto' | 'on' | 'off', url: string) => Promise<void>;
+  onProxyUpdate: (p: ProxyConfig) => void;
+  notify: (msg: string, type?: 'ok' | 'warn' | 'info') => void;
+}
+
+function validateDirLocal(val: string): { ok: boolean; resolved: string; msg: string } {
+  const v = val.trim().replace(/\/+$/, '');
+  const bad = ['', '/', '/System', '/etc', '/usr', '/bin', '/sbin', '/var', '/Library'];
+  if (bad.includes(v) || v.includes('..') || !v.startsWith('/')) {
+    return { ok: false, resolved: '', msg: '禁止系统敏感目录或相对路径 ..' };
+  }
+  const isolated = v.endsWith('/ModelLens-Data') ? v : `${v}/ModelLens-Data`;
+  return { ok: true, resolved: isolated, msg: '' };
+}
+
+export function SettingsView({
+  theme,
+  texture,
+  density,
+  scale,
+  backupDir,
+  isolatedDir,
+  stats,
+  library,
+  proxy,
+  onTheme,
+  onTexture,
+  onDensity,
+  onScale,
+  onBackupDirChange,
+  onLibraryUpdate,
+  onProxySave,
+  onProxyUpdate,
+  notify,
+}: SettingsViewProps) {
+  const [syncing, setSyncing] = useState(false);
+  const [backingUp, setBackingUp] = useState(false);
+  const [scanningProxy, setScanningProxy] = useState(false);
+  const [proxyUrlInput, setProxyUrlInput] = useState(proxy.url || '');
+  const dirCheck = validateDirLocal(backupDir || isolatedDir);
+
+  useEffect(() => {
+    setProxyUrlInput(proxy.url || '');
+  }, [proxy.url]);
+
+  const handleScanProxy = async () => {
+    setScanningProxy(true);
+    try {
+      const res = await api.detectProxy();
+      onProxyUpdate(res);
+      notify(
+        res.detected.length > 0
+          ? `检测到 ${res.detected.length} 个可用本地代理端口`
+          : '未扫描到可用本地代理端口，当前保持直连',
+        res.detected.length > 0 ? 'ok' : 'info'
+      );
+    } catch (err) {
+      notify(`扫描代理失败: ${(err as Error).message}`, 'warn');
+    } finally {
+      setScanningProxy(false);
+    }
+  };
+
+  const handleApplyProxyUrl = async () => {
+    await onProxySave('on', proxyUrlInput.trim());
+  };
+
+  const handleSync = async () => {
+    setSyncing(true);
+    try {
+      const res = await api.syncFingerprint();
+      onLibraryUpdate(res.library);
+      notify('Dubias 指纹参考库已同步到最新', 'ok');
+    } catch (err) {
+      notify(`同步失败: ${(err as Error).message}`, 'warn');
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  const handleBackup = async () => {
+    if (!dirCheck.ok) {
+      notify(dirCheck.msg, 'warn');
+      return;
+    }
+    setBackingUp(true);
+    try {
+      const res = await api.backupDB(backupDir || isolatedDir);
+      notify(`已备份至 ${res.path}`, 'ok');
+    } catch (err) {
+      notify(`备份失败: ${(err as Error).message}`, 'warn');
+    } finally {
+      setBackingUp(false);
+    }
+  };
+
+  return (
+    <div className="view-fade">
+      <div className="sec-bar" style={{ paddingBottom: 14, borderBottom: '1px solid var(--line)', marginBottom: 26 }}>
+        <div style={{ fontSize: '1.05rem', fontWeight: 700 }}>外观与本地存储</div>
+      </div>
+
+      <div className="pref-layout">
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 26 }}>
+          <div>
+            <div style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--ink-2)' }}>主题风格</div>
+            <div className="swatch-row">
+              <button className={`swatch ${theme === 'light' ? 'active' : ''}`} onClick={() => onTheme('light')}>
+                <div className="thumb-mini" style={{ background: '#FFFFFF' }}>
+                  <div style={{ height: 5, width: '45%', background: '#09090B', borderRadius: 2 }} />
+                  <div style={{ display: 'flex', gap: 5 }}>
+                    <div style={{ flex: 1, height: 24, background: '#F9F9FA', border: '1px solid #E9E9EE' }} />
+                    <div style={{ flex: 1, height: 24, background: '#F9F9FA', border: '1px solid #E9E9EE' }} />
+                  </div>
+                </div>
+                <div style={{ fontWeight: 600, fontSize: '0.83rem' }}>画报纯白</div>
+              </button>
+              <button className={`swatch ${theme === 'dark' ? 'active' : ''}`} onClick={() => onTheme('dark')}>
+                <div className="thumb-mini" style={{ background: '#09090B', borderColor: '#27272A' }}>
+                  <div style={{ height: 5, width: '45%', background: '#F4F4F6', borderRadius: 2 }} />
+                  <div style={{ display: 'flex', gap: 5 }}>
+                    <div style={{ flex: 1, height: 24, background: '#131317', border: '1px solid #27272A' }} />
+                    <div style={{ flex: 1, height: 24, background: '#131317', border: '1px solid #27272A' }} />
+                  </div>
+                </div>
+                <div style={{ fontWeight: 600, fontSize: '0.83rem' }}>暗房极黑</div>
+              </button>
+              <button className={`swatch ${theme === 'warm' ? 'active' : ''}`} onClick={() => onTheme('warm')}>
+                <div className="thumb-mini" style={{ background: '#FAF7F2', borderColor: '#E5DED1' }}>
+                  <div style={{ height: 5, width: '45%', background: '#181613', borderRadius: 2 }} />
+                  <div style={{ display: 'flex', gap: 5 }}>
+                    <div style={{ flex: 1, height: 24, background: '#F4EFE6', border: '1px solid #E5DED1' }} />
+                    <div style={{ flex: 1, height: 24, background: '#F4EFE6', border: '1px solid #E5DED1' }} />
+                  </div>
+                </div>
+                <div style={{ fontWeight: 600, fontSize: '0.83rem' }}>博物暖纸</div>
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <div style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--ink-2)' }}>画布材质</div>
+            <div className="swatch-row">
+              <button className={`swatch ${texture === 'clean' ? 'active' : ''}`} onClick={() => onTexture('clean')}>
+                <div style={{ height: 34, borderRadius: 5, background: 'var(--bg)', border: '1px solid var(--line)', marginBottom: 6 }} />
+                <div style={{ fontWeight: 600, fontSize: '0.81rem' }}>素面</div>
+              </button>
+              <button className={`swatch ${texture === 'dots' ? 'active' : ''}`} onClick={() => onTexture('dots')}>
+                <div style={{ height: 34, borderRadius: 5, background: 'var(--bg)', backgroundImage: 'radial-gradient(var(--line-2) 1px, transparent 1px)', backgroundSize: '9px 9px', border: '1px solid var(--line)', marginBottom: 6 }} />
+                <div style={{ fontWeight: 600, fontSize: '0.81rem' }}>微点阵</div>
+              </button>
+              <button className={`swatch ${texture === 'paper' ? 'active' : ''}`} onClick={() => onTexture('paper')}>
+                <div style={{ height: 34, borderRadius: 5, background: 'var(--bg)', backgroundImage: 'linear-gradient(90deg,var(--line) 1px,transparent 1px),linear-gradient(var(--line) 1px,transparent 1px)', backgroundSize: '12px 12px', border: '1px solid var(--line)', marginBottom: 6 }} />
+                <div style={{ fontWeight: 600, fontSize: '0.81rem' }}>制图格</div>
+              </button>
+            </div>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 20 }}>
+            <div>
+              <div style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--ink-2)', marginBottom: 8 }}>列表密度</div>
+              <div className="seg" style={{ width: '100%' }}>
+                {([
+                  ['compact', '紧凑'],
+                  ['comfortable', '舒适'],
+                  ['spacious', '宽松'],
+                ] as Array<[DensityMode, string]>).map(([v, l]) => (
+                  <button key={v} className={`seg-b ${density === v ? 'active' : ''}`} style={{ flex: 1 }} onClick={() => onDensity(v)}>
+                    {l}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div>
+              <div style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--ink-2)', marginBottom: 8 }}>字号缩放</div>
+              <div className="seg" style={{ width: '100%' }}>
+                {(['90', '100', '110'] as ScaleMode[]).map((v) => (
+                  <button key={v} className={`seg-b ${scale === v ? 'active' : ''}`} style={{ flex: 1 }} onClick={() => onScale(v)}>
+                    {v}%
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div style={{ borderLeft: '1px solid var(--line)', paddingLeft: 32, display: 'flex', flexDirection: 'column', gap: 20 }}>
+          <div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--ink-2)' }}>网络代理</span>
+              <span className={`status-dual ${proxy.effectiveEnabled ? 'ok' : ''}`} style={{ fontSize: '0.74rem', color: proxy.effectiveEnabled ? 'var(--ok)' : 'var(--ink-3)' }}>
+                <span className="s-dot" style={{ background: proxy.effectiveEnabled ? 'var(--ok)' : 'var(--ink-4)' }} />
+                {proxy.effectiveEnabled ? `已开启 · ${proxy.effectiveUrl.replace(/^https?:\/\//, '')}` : '直连模式'}
+              </span>
+            </div>
+
+            <div className="seg" style={{ width: '100%', marginBottom: 10 }}>
+              {([
+                ['auto', '自动检测', '启动时自动探测常用代理端口，检测到就开启'],
+                ['on', '开启代理', '强制走指定代理地址（本地地址自动绕过）'],
+                ['off', '关闭直连', '忽略系统环境变量，强制直连中转站'],
+              ] as Array<['auto' | 'on' | 'off', string, string]>).map(([m, lbl, tip]) => (
+                <button
+                  key={m}
+                  className={`seg-b ${proxy.mode === m ? 'active' : ''}`}
+                  style={{ flex: 1 }}
+                  onClick={() => void onProxySave(m, proxyUrlInput.trim())}
+                  data-tip={tip}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <input
+                className="input mono"
+                style={{ flex: 1, fontSize: '0.78rem' }}
+                placeholder={proxy.detected[0]?.url || 'http://127.0.0.1:7890'}
+                value={proxyUrlInput}
+                onChange={(e) => setProxyUrlInput(e.target.value)}
+                data-tip="填写 HTTP / SOCKS5 代理地址，例如 http://127.0.0.1:7890"
+              />
+              <button
+                className="btn-line"
+                style={{ height: 34, padding: '0 12px', fontSize: '0.78rem' }}
+                onClick={() => void handleApplyProxyUrl()}
+                data-tip="应用自定义代理地址并切换为开启代理"
+              >
+                应用
+              </button>
+              <button
+                className="btn-quiet"
+                style={{ height: 34, fontSize: '0.78rem', whiteSpace: 'nowrap' }}
+                disabled={scanningProxy}
+                onClick={handleScanProxy}
+                data-tip="重新探测环境变量与 7890/7897/10808/1087/6152 等常用代理端口"
+              >
+                {scanningProxy ? '扫描中…' : '扫描端口'}
+              </button>
+            </div>
+
+            {proxy.detected.length > 0 ? (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 10 }}>
+                {proxy.detected.map((cand) => {
+                  const active = proxy.effectiveEnabled && proxy.effectiveUrl === cand.url;
+                  return (
+                    <button
+                      key={`${cand.source}-${cand.url}`}
+                      className={`q-relay ${active ? 'active' : ''}`}
+                      style={{ height: 26, fontSize: '0.73rem', padding: '0 9px' }}
+                      onClick={() => {
+                        setProxyUrlInput(cand.url);
+                        void onProxySave('on', cand.url);
+                      }}
+                      data-tip={`点击立即切换使用 ${cand.url}`}
+                    >
+                      <span style={{ width: 6, height: 6, borderRadius: '50%', background: active ? 'var(--ok)' : 'var(--ink-4)' }} />
+                      <span>{cand.label}</span>
+                      <span className="mono" style={{ color: 'var(--ink-3)' }}>{cand.url.replace(/^[a-z0-9]+:\/\//i, '')}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div style={{ fontSize: '0.74rem', color: 'var(--ink-4)', marginTop: 8 }}>
+                未检测到常用本地代理端口（已扫描 7890 / 7897 / 10808 / 1087 / 6152 等）。
+              </div>
+            )}
+          </div>
+
+          <div style={{ borderTop: '1px solid var(--line)', paddingTop: 16 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--ink-2)' }}>本地备份根目录</span>
+              <span className={`status-dual ${dirCheck.ok ? 'ok' : 'bad'}`} style={{ fontSize: '0.74rem' }}>
+                <span className="s-dot" />
+                {dirCheck.ok ? '自动套层隔离' : '已拦截非法路径'}
+              </span>
+            </div>
+            <input
+              className={`input mono ${dirCheck.ok ? '' : 'error'}`}
+              value={backupDir}
+              onChange={(e) => onBackupDirChange(e.target.value)}
+            />
+            <div style={{ fontSize: '0.76rem', marginTop: 6, color: dirCheck.ok ? 'var(--ok)' : 'var(--bad)' }}>
+              {dirCheck.ok ? (
+                <>
+                  实际写入：<code className="mono" style={{ fontWeight: 600 }}>{dirCheck.resolved}/</code>
+                </>
+              ) : (
+                dirCheck.msg
+              )}
+            </div>
+          </div>
+
+          <div style={{ borderTop: '1px solid var(--line)', paddingTop: 14 }}>
+            <div className="kv">
+              <span>当前数据目录</span>
+              <span className="mono" style={{ fontSize: '0.74rem' }}>{isolatedDir}</span>
+            </div>
+            <div className="kv">
+              <span>SQLite 体积</span>
+              <span className="mono">{Math.max(1, Math.round(stats.sizeBytes / 1024))} KB</span>
+            </div>
+            <div className="kv">
+              <span>累计记录 / 今日</span>
+              <span className="mono">
+                {stats.totalRuns} / {stats.todayRuns}
+              </span>
+            </div>
+            <div className="kv">
+              <span>Dubias 指纹库</span>
+              <span className="mono">{library.ready ? library.version || '已就绪' : '未下载'}</span>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap' }}>
+            <button className="btn-line" disabled={syncing} onClick={handleSync} data-tip="从 lm.ikale.io / jsdmirror 同步最新模型指纹参考库">
+              {syncing ? '同步中…' : '更新指纹库'}
+            </button>
+            <button className="btn-cta" style={{ height: 32, padding: '0 16px', fontSize: '0.82rem' }} disabled={backingUp || !dirCheck.ok} onClick={handleBackup}>
+              {backingUp ? '备份中…' : '立即备份'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

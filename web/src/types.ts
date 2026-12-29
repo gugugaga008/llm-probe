@@ -1,0 +1,203 @@
+export type Proto = 'openai' | 'responses' | 'anthropic';
+export type Effort = 'default' | 'off' | 'low' | 'medium' | 'high' | 'xhigh';
+export type PelicanMode = '2d' | '3d' | 'both' | 'off';
+export type DrawPromptMode = 'random' | 'pelican';
+export type ViewName = 'home' | 'compare' | 'history' | 'channels' | 'settings' | 'report';
+export type ThemeMode = 'light' | 'dark' | 'warm';
+export type TextureMode = 'clean' | 'dots' | 'paper';
+export type DensityMode = 'compact' | 'comfortable' | 'spacious';
+export type ScaleMode = '90' | '100' | '110';
+
+export interface Channel {
+  id: string;
+  name: string;
+  brand: string;
+  customIcon: string;
+  proto: Proto;
+  baseUrl: string;
+  apiKey: string;
+  keyAlias: string;
+  models: string[];
+  authMode: 'x-api-key' | 'bearer';
+  timeoutSec: number;
+  customHeaders: Record<string, string>;
+  modelsPath: string;
+  chatPath: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FingerprintSample {
+  index: number;
+  prompt: string;
+  reply: string;
+  count: number;
+  expected: number;
+  lang: string;
+}
+
+export interface FingerprintCandidate {
+  name: string;
+  family: string;
+  pct: number;
+}
+
+export interface AuditRecord {
+  id: string;
+  channelId: string;
+  channelName: string;
+  brand: string;
+  customIcon: string;
+  proto: Proto;
+  baseUrl: string;
+  declaredModel: string;
+  expectedModel?: string;
+  returnedModel: string;
+  effortUsed: Effort;
+  ttftText: number;
+  ttftThink: number | null;
+  thinkDur: number;
+  outDur: number;
+  totalSec: number;
+  tps: number;
+  streamSmooth: boolean;
+  cadence: number[];
+  fpStatus: 'ok' | 'bad' | 'warn' | 'skipped';
+  fpConfidence: number;
+  fpDeclaredPct: number;
+  fpMatchModel: string;
+  fpMatchFamily: string;
+  fpSprite: string;
+  fpSeed: string;
+  tokenizerOk: boolean;
+  fpVerdict: string;
+  samples: FingerprintSample[];
+  candidates: FingerprintCandidate[];
+  pelicanMode?: PelicanMode;
+  drawPromptMode?: DrawPromptMode;
+  drawPromptTitle?: string;
+  pelican2dSvg: string;
+  pelican2dTime: number;
+  pelican2dNodes: number;
+  pelican2dError?: string;
+  pelican3dHtml: string;
+  pelican3dTime: number;
+  pelican3dError?: string;
+  createdAt: string;
+}
+
+export interface ProtocolProbeResult {
+  proto: Proto;
+  ok: boolean;
+  statusCode: number;
+  latencyMs: number;
+  endpoint: string;
+  error?: string;
+}
+
+export interface ModelTestResult {
+  model: string;
+  ok: boolean;
+  latencyMs: number;
+  returnedModel?: string;
+  error?: string;
+}
+
+export interface DBStats {
+  path: string;
+  sizeBytes: number;
+  todayRuns: number;
+  totalRuns: number;
+  channels: number;
+}
+
+export interface LibraryInfo {
+  modelCount: number;
+  version: string;
+  source: string;
+  ready: boolean;
+  cachePath?: string;
+  error?: string;
+}
+
+export interface ProxyCandidate {
+  url: string;
+  label: string;
+  source: 'env' | 'port';
+  port?: number;
+  reachable: boolean;
+}
+
+export interface ProxyConfig {
+  mode: 'auto' | 'on' | 'off';
+  url: string;
+  effectiveEnabled: boolean;
+  effectiveUrl: string;
+  detected: ProxyCandidate[];
+}
+
+export interface SettingsPayload {
+  settings: Record<string, string>;
+  stats: DBStats;
+  isolatedDir: string;
+  library: LibraryInfo;
+  proxy: ProxyConfig;
+}
+
+export interface DrawPool {
+  subjects: string[];
+  actions: string[];
+  scenes: string[];
+}
+
+export interface AuditOptions {
+  channelId: string;
+  model: string;
+  expectedModel?: string;
+  effort: Effort;
+  speedRounds: number;
+  fpRounds: number;
+  fpForceLow: boolean;
+  tokenizer: boolean;
+  pelicanMode: PelicanMode;
+  drawPromptMode: DrawPromptMode;
+  drawPromptTitle?: string;
+}
+
+export interface RefModel {
+  id: string;
+  displayName: string;
+  family: string;
+  familyName: string;
+}
+
+export interface LogEntry {
+  id: number;
+  time: string;
+  level: 'INFO' | 'WARN' | 'ERROR';
+  category: string;
+  message: string;
+  meta?: Record<string, unknown>;
+}
+
+export interface LogsResponse {
+  entries: LogEntry[];
+  categories: string[];
+  logDir: string;
+  currentFile: string;
+}
+
+export const PROTO_INFO: Record<Proto, { label: string; path: string }> = {
+  openai: { label: 'OpenAI 兼容', path: '/v1/chat/completions' },
+  responses: { label: 'OpenAI Responses', path: '/v1/responses' },
+  anthropic: { label: 'Anthropic 兼容', path: '/v1/messages' },
+};
+
+export const EFFORT_LABELS: Record<Effort, string> = {
+  default: '默认',
+  off: '关',
+  low: '低',
+  medium: '中',
+  high: '高',
+  xhigh: '极高',
+};

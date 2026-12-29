@@ -1,0 +1,94 @@
+package provider
+
+import "time"
+
+const (
+	ProtoOpenAI    = "openai"
+	ProtoResponses = "responses"
+	ProtoAnthropic = "anthropic"
+)
+
+// ChannelConfig holds the direct HTTP connection settings for a single API source.
+type ChannelConfig struct {
+	ID            string            `json:"id"`
+	Name          string            `json:"name"`
+	Brand         string            `json:"brand"`
+	Proto         string            `json:"proto"` // openai | responses | anthropic
+	BaseURL       string            `json:"baseUrl"`
+	APIKey        string            `json:"apiKey"`
+	AuthMode      string            `json:"authMode"` // x-api-key | bearer (anthropic)
+	TimeoutSec    int               `json:"timeoutSec"`
+	CustomHeaders map[string]string `json:"customHeaders,omitempty"`
+	ModelsPath    string            `json:"modelsPath,omitempty"`
+	ChatPath      string            `json:"chatPath,omitempty"`
+}
+
+func (c ChannelConfig) Timeout() time.Duration {
+	if c.TimeoutSec <= 0 {
+		return 60 * time.Second
+	}
+	return time.Duration(c.TimeoutSec) * time.Second
+}
+
+// ChatRequest describes a direct, harness-free LLM API request.
+type ChatRequest struct {
+	Model       string   `json:"model"`
+	Prompt      string   `json:"prompt"`
+	System      string   `json:"system,omitempty"`
+	Effort      string   `json:"effort,omitempty"` // default | off | low | medium | high | xhigh
+	MaxTokens   int      `json:"maxTokens,omitempty"`
+	Temperature *float64 `json:"temperature,omitempty"`
+	Stream      bool     `json:"stream"`
+}
+
+// Usage captures normalized token counts returned by any of the 3 protocols.
+type Usage struct {
+	InputTokens     int `json:"inputTokens"`
+	OutputTokens    int `json:"outputTokens"`
+	ReasoningTokens int `json:"reasoningTokens"`
+	TotalTokens     int `json:"totalTokens"`
+}
+
+// StreamEvent represents a parsed SSE event emitted while streaming.
+type StreamEvent struct {
+	ThinkingDelta string
+	TextDelta     string
+	ReturnedModel string
+	Usage         *Usage
+	Done          bool
+	At            time.Time
+}
+
+// CallResult summarizes a completed streaming or non-streaming call.
+type CallResult struct {
+	ThinkingText  string        `json:"thinkingText"`
+	Text          string        `json:"text"`
+	ReturnedModel string        `json:"returnedModel"`
+	Usage         Usage         `json:"usage"`
+	StartedAt     time.Time     `json:"startedAt"`
+	FirstThinkAt  time.Time     `json:"firstThinkAt"`
+	FirstTextAt   time.Time     `json:"firstTextAt"`
+	CompletedAt   time.Time     `json:"completedAt"`
+	ChunkTimes    []time.Time   `json:"chunkTimes"`
+	StatusCode    int           `json:"statusCode"`
+	Duration      time.Duration `json:"duration"`
+}
+
+// ProtocolProbeResult reports whether a specific protocol endpoint responded successfully.
+type ProtocolProbeResult struct {
+	Proto      string `json:"proto"`
+	OK         bool   `json:"ok"`
+	StatusCode int    `json:"statusCode"`
+	LatencyMs  int64  `json:"latencyMs"`
+	Endpoint   string `json:"endpoint"`
+	Error      string `json:"error,omitempty"`
+}
+
+// ModelTestResult reports connectivity for a single model ID.
+type ModelTestResult struct {
+	Model         string `json:"model"`
+	OK            bool   `json:"ok"`
+	LatencyMs     int64  `json:"latencyMs"`
+	ReturnedModel string `json:"returnedModel,omitempty"`
+	Error         string `json:"error,omitempty"`
+}
