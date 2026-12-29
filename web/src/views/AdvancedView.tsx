@@ -50,6 +50,7 @@ export function AdvancedView({ channels, initialChannelId, initialModel, notify 
   const [history, setHistory] = useState<AdvancedRun[]>([]);
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
   const [stage, setStage] = useState('');
   const [liveItems, setLiveItems] = useState<Record<string, AdvancedTestItem | 'running' | 'waiting'>>({});
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -67,11 +68,27 @@ export function AdvancedView({ channels, initialChannelId, initialModel, notify 
     sourceRef.current = null;
     setActiveRunId(null);
     setRunning(false);
+    setCancelling(false);
     setStage(message);
   };
-  const start = async () => {
-    if (running || !channelId || !model || selectedTests.length === 0) return;
+  const start = async (tests = selectedTests, retryRun?: AdvancedRun | null) => {
+    if (running || !tests.length) return;
+    const target = retryRun ? {
+      channelId: retryRun.channelId,
+      model: retryRun.model,
+      effort: retryRun.effort,
+      contextLen: CONTEXTS.find((value) => value === retryRun.contextLen) ?? contextLen,
+    } : { channelId, model, effort, contextLen };
+    if (!channels.some((channel) => channel.id === target.channelId && channel.models.includes(target.model))) {
+      notify('中转站或模型不可用，请重新选择', 'warn');
+      return;
+    }
     pendingHistoryId.current = null;
+    setChannelId(target.channelId);
+    setModel(target.model);
+    setEffort(target.effort);
+    setContextLen(target.contextLen);
+    setSelectedTests(tests);
     setRunning(true);
     setStage('正在提交专项测试');
     setRun(null);
@@ -79,28 +96,50 @@ export function AdvancedView({ channels, initialChannelId, initialModel, notify 
     setRawOpen({});
     setLiveItems({});
     try {
-      const { runId } = await api.startAdvancedTest({ channelId, model, effort, tests: selectedTests, contextLen });
+      const { runId } = await api.startAdvancedTest({ ...target, tests });
       setActiveRunId(runId);
       setStage('已提交专项测试');
       sourceRef.current = api.subscribeAdvancedEvents(runId, {
         adv_stage: (payload) => setStage(payload.message || payload.stage),
-        adv_item_start: ({ key }) => setLiveItems((prev) => ({ ...prev, [key]: 'running' })),
-        adv_item_done: (item) => setLiveItems((prev) => ({ ...prev, [item.key]: item })),
+        adv_item_start: ({ key }) => {
+          setStage('');
+          setLiveItems((prev) => ({ ...prev, [key]: 'running' }));
+        },
+        adv_item_done: (item) => {
+          setStage(`${item.name}已结束`);
+          setLiveItems((prev) => ({ ...prev, [item.key]: item }));
+        },
         adv_completed: (result) => {
-          finish('专项测试完成');
+          const statuses = result.items
+            .filter(({ status }) => status === 'ok' || status === 'warn' || status === 'bad')
+            .map((item) => resultStatus(item).status);
+          const badCount = statuses.filter((status) => status === 'bad').length;
+          const warnCount = statuses.filter((status) => status === 'warn').length;
+          const message = !statuses.length ? '测试未产生有效结果'
+            : badCount ? `测试结束 · ${badCount} 项失败`
+            : warnCount ? `测试结束 · ${warnCount} 项留意` : '专项测试完成';
+          finish(message);
+          notify(message, !statuses.length || badCount || warnCount ? 'warn' : 'ok');
           setRun(result);
           setHistory((prev) => [result, ...prev.filter((item) => item.id !== result.id)]);
         },
         error: ({ error }) => { finish('专项测试失败'); notify(error || '专项测试失败', 'warn'); },
-        cancelled: ({ message }) => finish(message || '已取消'),
+        cancelled: () => finish('测试已停止'),
       });
     } catch (error) { finish('专项测试失败'); notify((error as Error).message, 'warn'); }
   };
   const cancel = async () => {
-    if (!activeRunId) return;
+    if (!activeRunId || cancelling) return;
     const source = sourceRef.current;
-    try { await api.cancelAdvancedTest(activeRunId); } catch { /* stream may already be closed */ }
-    if (sourceRef.current === source) finish('已取消');
+    setCancelling(true);
+    try {
+      const result = await api.cancelAdvancedTest(activeRunId);
+      if (result.ok !== true) throw new Error('未能取消本次测试');
+      if (sourceRef.current === source) finish('已取消');
+    } catch (error) {
+      notify(`取消失败：${(error as Error).message}`, 'warn');
+      if (sourceRef.current === source) setCancelling(false);
+    }
   };
   const openPast = async (id: string) => {
     pendingHistoryId.current = id;
@@ -124,6 +163,7 @@ export function AdvancedView({ channels, initialChannelId, initialModel, notify 
     } catch (error) { notify((error as Error).message, 'warn'); }
   };
   const items = run?.items || selectedTests.map((key) => liveItems[key]).filter((item): item is AdvancedTestItem => Boolean(item && item !== 'running' && item !== 'waiting'));
+  const failedTests = items.filter((item) => resultStatus(item).status === 'bad').map((item) => item.key);
   const currentTest = TESTS.find((test) => liveItems[test.key] === 'running');
   const progress = items.length + (currentTest ? 1 : 0);
 
@@ -153,12 +193,15 @@ export function AdvancedView({ channels, initialChannelId, initialModel, notify 
       <div className="advanced-actions">
         {running ? <span className="advanced-running">
           <span className="spin-sm" aria-hidden="true" />
-          <strong role="status">{currentTest ? `正在测试：${currentTest.name}` : stage}</strong>
-          · {progress}/{selectedTests.length} · <ElapsedTime />
+          <span role="status">
+            <strong>{currentTest ? `正在测试：${currentTest.name}` : stage}</strong>
+            {currentTest && stage && <span className="advanced-stage">{stage}</span>}
+          </span>
+          <span className="nowrap">· {progress}/{selectedTests.length} · <ElapsedTime /></span>
         </span> : <span className="advanced-selection">已选 {selectedTests.length} / {TESTS.length} · {stage || '准备就绪'}</span>}
         <div>
           <button className="btn-quiet" onClick={() => setSelectedTests([])} disabled={running}>清空选择</button>
-          {activeRunId && <button className="btn-line" onClick={() => void cancel()}>取消</button>}
+          {activeRunId && <button className="btn-line" disabled={cancelling} onClick={() => void cancel()}>{cancelling ? '取消中…' : '取消'}</button>}
           <button className="btn-cta" disabled={running || !channelId || !model || selectedTests.length === 0} onClick={() => void start()}>开始专项测试 →</button>
         </div>
       </div>
@@ -169,7 +212,10 @@ export function AdvancedView({ channels, initialChannelId, initialModel, notify 
       return <span key={key} className={`advanced-live ${status}`}><i className="s-dot" />{TESTS.find((test) => test.key === key)?.name} · {label}</span>;
     })}</div>}
     {items.length > 0 && <section className="advanced-results">
-      <div className="board-head"><div className="board-title"><strong>专项结果</strong><span>{run ? new Date(run.createdAt).toLocaleString() : '实时结果'}</span></div></div>
+      <div className="board-head">
+        <div className="board-title"><strong>专项结果</strong><span>{run ? new Date(run.createdAt).toLocaleString() : '实时结果'}</span></div>
+        {failedTests.length > 0 && <button className="btn-line" disabled={running} onClick={() => void start(failedTests, run)}>重试失败项</button>}
+      </div>
       <div className="check-board">{items.map((item) => {
         const { status, label } = resultStatus(item);
         const open = expanded === item.key;
@@ -178,7 +224,9 @@ export function AdvancedView({ channels, initialChannelId, initialModel, notify 
             <span className={`status-dual ${status}`}><span className="s-dot" />{label}</span>
             <strong>{item.name}</strong>
             <span className="advanced-summary">{item.summary}</span>
-            <span className="mono advanced-score">{item.scorePct < 0 ? '--' : <>{item.scorePct}% {item.secondaryMetric}</>}</span>
+            <span className="mono advanced-score">{item.scorePct < 0 ? '--' : <>{item.scorePct}%
+              {item.secondaryMetric && <span className="advanced-pill">{item.secondaryMetric}</span>}
+            </>}</span>
             <span className="advanced-chevron" aria-hidden="true">⌄</span>
           </button>
           {open && <div className="advanced-detail">
@@ -198,7 +246,7 @@ export function AdvancedView({ channels, initialChannelId, initialModel, notify 
           <button className="advanced-history-main" aria-current={active} disabled={running} onClick={() => void openPast(item.id)}>
             <span className="advanced-target"><strong>{item.channelName}</strong><span className="tag-m">{item.model}</span></span>
             <HistoryOutcome items={item.items} />
-            <span className="advanced-config">{item.items.length} 项 · {item.contextLen}</span>
+            <span className="advanced-config">{item.items.length} 项{item.selectedTests?.includes('multi_needle') && item.contextLen && ` · ${item.contextLen}`}</span>
             <time className="mono" dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString()}</time>
           </button>
           <button className="btn-danger-quiet" onClick={() => void deletePast(item.id)}>删除</button>

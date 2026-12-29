@@ -22,11 +22,13 @@ type Scheduler struct {
 	store   *store.Store
 	runner  *runner.Runner
 	mu      sync.Mutex
-	running map[string]bool
+	running map[string]context.CancelFunc
+	workers sync.WaitGroup
+	stopped bool
 }
 
 func New(st *store.Store, audits *runner.Runner) *Scheduler {
-	return &Scheduler{store: st, runner: audits, running: make(map[string]bool)}
+	return &Scheduler{store: st, runner: audits, running: make(map[string]context.CancelFunc)}
 }
 
 func exhausted(plan store.Schedule) bool {
@@ -104,10 +106,22 @@ func (scheduler *Scheduler) Delete(id string) error {
 func (scheduler *Scheduler) Run(ctx context.Context) {
 	ticker := time.NewTicker(15 * time.Second)
 	defer ticker.Stop()
-	scheduler.tick()
+	scheduler.mu.Lock()
+	scheduler.stopped = false
+	scheduler.mu.Unlock()
+	if ctx.Err() == nil {
+		scheduler.tick()
+	}
 	for {
 		select {
 		case <-ctx.Done():
+			scheduler.mu.Lock()
+			scheduler.stopped = true
+			for _, cancel := range scheduler.running {
+				cancel()
+			}
+			scheduler.mu.Unlock()
+			scheduler.workers.Wait()
 			return
 		case <-ticker.C:
 			scheduler.tick()
@@ -120,6 +134,10 @@ func due(plan store.Schedule, now time.Time) bool {
 	return plan.Enabled && !exhausted(plan) && err == nil && !next.After(now)
 }
 
+func interrupted(plan store.Schedule) bool {
+	return plan.LastStatus == "running" || (plan.LastStatus == "error" && plan.LastSummary == "上次采样中断")
+}
+
 func (scheduler *Scheduler) tick() {
 	plans, err := scheduler.store.ListSchedules()
 	if err != nil {
@@ -127,7 +145,7 @@ func (scheduler *Scheduler) tick() {
 		return
 	}
 	for _, plan := range plans {
-		if due(plan, time.Now()) || plan.LastStatus == "running" {
+		if due(plan, time.Now()) || interrupted(plan) {
 			if err := scheduler.start(plan.ID, false); err != nil && !errors.Is(err, ErrBusy) && !errors.Is(err, sql.ErrNoRows) {
 				log.Printf("schedule %s: %v", plan.ID, err)
 			}
@@ -140,7 +158,10 @@ func (scheduler *Scheduler) RunNow(id string) error { return scheduler.start(id,
 func (scheduler *Scheduler) start(id string, manual bool) error {
 	scheduler.mu.Lock()
 	defer scheduler.mu.Unlock()
-	if scheduler.running[id] {
+	if scheduler.stopped {
+		return context.Canceled
+	}
+	if scheduler.running[id] != nil {
 		return ErrBusy
 	}
 	plan, err := scheduler.store.GetSchedule(id)
@@ -148,11 +169,13 @@ func (scheduler *Scheduler) start(id string, manual bool) error {
 		return err
 	}
 	now := time.Now().UTC()
-	if !manual && !due(plan, now) {
-		if plan.LastStatus == "running" {
-			plan.LastStatus, plan.LastSummary = "error", "上次采样中断"
-			return scheduler.store.SaveSchedule(plan, nil)
+	if interrupted(plan) {
+		result := store.ScheduleRun{Status: "error", Error: "上次采样中断，未收到检测结果。", CreatedAt: plan.LastRunAt}
+		if err := scheduler.finish(&plan, result, "上次采样中断，请查看记录", now); err != nil {
+			return err
 		}
+	}
+	if !manual && !due(plan, now) {
 		return nil
 	}
 	if exhausted(plan) {
@@ -164,16 +187,25 @@ func (scheduler *Scheduler) start(id string, manual bool) error {
 	if err := scheduler.store.SaveSchedule(plan, nil); err != nil {
 		return err
 	}
-	scheduler.running[id] = true
-	go scheduler.sample(plan)
+	ctx, cancel := context.WithCancel(context.Background())
+	scheduler.running[id] = cancel
+	scheduler.workers.Go(func() {
+		defer cancel()
+		scheduler.sample(ctx, plan)
+	})
 	return nil
 }
 
-func (scheduler *Scheduler) audit(plan store.Schedule) (store.Record, error) {
+func (scheduler *Scheduler) audit(ctx context.Context, plan store.Schedule) (store.Record, error) {
+	if err := ctx.Err(); err != nil {
+		return store.Record{}, err
+	}
 	id, err := scheduler.runner.Start(runner.AuditRequest{ChannelID: plan.ChannelID, Model: plan.Model, Effort: plan.Effort, SpeedRounds: 1, FPRounds: plan.FPRounds, CheckHealth: &plan.CheckHealth, PelicanMode: "off"})
 	if err != nil {
 		return store.Record{}, err
 	}
+	stop := context.AfterFunc(ctx, func() { scheduler.runner.Cancel(id) })
+	defer stop()
 	events, backlog, done, found := scheduler.runner.Subscribe(id)
 	if !found {
 		return store.Record{}, errors.New("未找到采样任务")
@@ -190,6 +222,8 @@ func (scheduler *Scheduler) audit(plan store.Schedule) (store.Record, error) {
 			return event.Payload.(store.Record), nil
 		case "error":
 			return store.Record{}, fmt.Errorf("%v", event.Payload.(map[string]any)["error"])
+		case "cancelled":
+			return store.Record{}, context.Canceled
 		}
 	}
 	return store.Record{}, errors.New("采样已取消")
@@ -199,6 +233,10 @@ func summarize(record store.Record, err error, fpRequested bool) (store.Schedule
 	result := store.ScheduleRun{Status: "ok", RecordID: record.ID, TTFTText: record.TTFTText, TPS: record.TPS, FPStatus: record.FPStatus, FPMatchModel: record.FPMatchModel, FPConfidence: record.FPConfidence}
 	if err != nil {
 		result.Status, result.Error = "error", logger.Redact(err.Error())
+		if errors.Is(err, context.Canceled) {
+			result.Error = "采样中断：检测任务已取消。"
+			return result, "采样已取消，请查看记录"
+		}
 		return result, "采样失败，请查看记录"
 	}
 	for _, check := range record.HealthChecks {
@@ -219,8 +257,18 @@ func summarize(record store.Record, err error, fpRequested bool) (store.Schedule
 	return result, fmt.Sprintf("首字 %.2f 秒，每秒 %.1f 个词元", record.TTFTText, record.TPS)
 }
 
-func (scheduler *Scheduler) sample(plan store.Schedule) {
-	record, err := scheduler.audit(plan)
+func (scheduler *Scheduler) finish(plan *store.Schedule, result store.ScheduleRun, summary string, now time.Time) error {
+	plan.CompletedRuns++
+	plan.LastStatus, plan.LastSummary = result.Status, summary
+	plan.UpdatedAt = now.Format(time.RFC3339)
+	if result.CreatedAt == "" || exhausted(*plan) {
+		reschedule(plan, now)
+	}
+	return scheduler.store.SaveSchedule(*plan, &result)
+}
+
+func (scheduler *Scheduler) sample(ctx context.Context, plan store.Schedule) {
+	record, err := scheduler.audit(ctx, plan)
 	result, summary := summarize(record, err, plan.FPRounds > 0)
 	scheduler.mu.Lock()
 	defer scheduler.mu.Unlock()
@@ -230,12 +278,7 @@ func (scheduler *Scheduler) sample(plan store.Schedule) {
 		return
 	}
 	if err == nil {
-		now := time.Now().UTC()
-		result.ID, result.ScheduleID, result.CreatedAt = fmt.Sprintf("sample_%d", now.UnixNano()), plan.ID, now.Format(time.RFC3339Nano)
-		latest.CompletedRuns++
-		latest.LastStatus, latest.LastSummary = result.Status, summary
-		reschedule(&latest, now)
-		err = scheduler.store.SaveSchedule(latest, &result)
+		err = scheduler.finish(&latest, result, summary, time.Now().UTC())
 	}
 	if err != nil {
 		log.Printf("save schedule %s: %v", plan.ID, err)

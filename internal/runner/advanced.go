@@ -68,7 +68,13 @@ func (rn *Runner) executeAdvanced(ctx context.Context, active *activeRun, cfg pr
 		var item store.AdvancedTestItem
 		switch key {
 		case "tokenizer":
-			item = probe.RunTokenizerFingerprint(ctx, rn.client, cfg, run.Model)
+			item = probe.RunTokenizerFingerprintWithProgress(ctx, rn.client, cfg, run.Model, func(done, total int, label string) {
+				active.emit("adv_stage", map[string]string{
+					"stage":   key,
+					"message": fmt.Sprintf("%s · 已完成 %d/%d 组特征文本…", probe.AdvancedName(key), done, total),
+					"label":   label,
+				})
+			})
 		case "multi_needle":
 			item = probe.RunMultiNeedle(ctx, rn.client, cfg, run.Model, run.Effort, run.ContextLen)
 		case "ifbench":

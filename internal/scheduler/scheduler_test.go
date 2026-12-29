@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -176,4 +177,101 @@ func TestSchedulerRunContextStops(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("scheduler did not stop")
 	}
+}
+
+func checkFailedRun(t *testing.T, st *store.Store, id, message string) store.ScheduleRun {
+	t.Helper()
+	plan, err := st.GetSchedule(id)
+	if err != nil || plan.CompletedRuns != 1 || plan.LastStatus != "error" || plan.LastSummary == "" {
+		t.Fatalf("failed attempt not counted: %+v, err=%v", plan, err)
+	}
+	runs, err := st.ListScheduleRuns(id)
+	if err != nil || len(runs) != 1 {
+		t.Fatalf("expected one failed attempt: %+v, err=%v", runs, err)
+	}
+	run := runs[0]
+	if run.ID == "" || run.ScheduleID != id || run.CreatedAt == "" || run.RecordID != "" || run.Status != "error" || !strings.Contains(run.Error, message) {
+		t.Fatalf("invalid failure record: %+v", run)
+	}
+	return run
+}
+
+func TestSchedulerRecoversInterruptedRunOnce(t *testing.T) {
+	for _, scenario := range []struct {
+		name, status, summary string
+		maxRuns               int
+	}{
+		{"restart", "running", "正在采样", 6},
+		{"already due at limit", "running", "正在采样", 1},
+		{"legacy interruption", "error", "上次采样中断", 6},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			scheduler, st, channel, _ := newSchedulerFixture(t, http.HandlerFunc(sseHandler))
+			plan := createPlan(t, scheduler, channel, scenario.maxRuns)
+			plan.LastRunAt = time.Now().UTC().Add(-time.Hour).Format(time.RFC3339)
+			plan.LastStatus, plan.LastSummary = scenario.status, scenario.summary
+			if scenario.maxRuns == 1 {
+				plan.NextRunAt = plan.LastRunAt
+			}
+			if err := st.SaveSchedule(plan, nil); err != nil {
+				t.Fatal(err)
+			}
+			scheduler.tick()
+			scheduler.tick()
+			run := checkFailedRun(t, st, plan.ID, "中断")
+			if run.CreatedAt != plan.LastRunAt {
+				t.Fatalf("attempt time = %s, want %s", run.CreatedAt, plan.LastRunAt)
+			}
+			got, err := st.GetSchedule(plan.ID)
+			if err != nil || got.Enabled != (scenario.maxRuns > 1) || (got.Enabled && got.NextRunAt != plan.NextRunAt) || (!got.Enabled && got.NextRunAt != "") {
+				t.Fatalf("unexpected next run: %+v, err=%v", got, err)
+			}
+		})
+	}
+}
+
+func TestSchedulerPersistsAuditFailure(t *testing.T) {
+	scheduler, st, channel, _ := newSchedulerFixture(t, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		http.Error(writer, "service unavailable", http.StatusServiceUnavailable)
+	}))
+	plan := createPlan(t, scheduler, channel, 6)
+	if err := scheduler.RunNow(plan.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitForSchedule(t, st, plan.ID, func(plan store.Schedule) bool { return plan.CompletedRuns == 1 })
+	checkFailedRun(t, st, plan.ID, "HTTP 503")
+}
+
+func TestSchedulerShutdownPersistsActiveRun(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	scheduler, st, channel, _ := newSchedulerFixture(t, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		close(started)
+		select {
+		case <-request.Context().Done():
+		case <-release:
+		}
+	}))
+	defer close(release)
+	plan := createPlan(t, scheduler, channel, 6)
+	plan.NextRunAt = time.Now().UTC().Add(-time.Minute).Format(time.RFC3339)
+	if err := st.SaveSchedule(plan, nil); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan struct{})
+	go func() { scheduler.Run(ctx); close(done) }()
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("scheduled run did not start")
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("shutdown did not cancel the active run")
+	}
+	checkFailedRun(t, st, plan.ID, "取消")
 }

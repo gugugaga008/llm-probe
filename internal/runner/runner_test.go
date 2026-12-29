@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -15,6 +16,56 @@ import (
 	"modellens/internal/provider"
 	"modellens/internal/store"
 )
+
+func TestTokenizerProgressBeforeCompletion(t *testing.T) {
+	database, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	var calls atomic.Int32
+	release := make(chan struct{}, 1)
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if calls.Add(1) == 7 {
+			select {
+			case <-release:
+			case <-ctx.Done():
+			}
+		}
+		fmt.Fprint(writer, `{"usage":{"prompt_tokens":10}}`)
+	}))
+	defer server.Close()
+	runner := New(database, provider.NewClient(), nil, nil)
+	active := &activeRun{id: "test", cancel: cancel}
+	events, _, _ := active.subscribe()
+	cfg := provider.ChannelConfig{Proto: provider.ProtoOpenAI, BaseURL: server.URL}
+	go runner.executeAdvanced(ctx, active, cfg, store.AdvancedRun{ID: active.id, Model: "test", SelectedTests: []string{"tokenizer"}})
+	steps := 0
+	for event := range events {
+		switch event.Type {
+		case "adv_stage":
+			payload := event.Payload.(map[string]string)
+			if payload["stage"] != "tokenizer" {
+				continue
+			}
+			steps++
+			if payload["message"] != fmt.Sprintf("词表精准核验 · 已完成 %d/7 组特征文本…", steps) || payload["label"] == "" {
+				t.Fatalf("unexpected progress: %v", payload)
+			}
+			if steps == 6 {
+				release <- struct{}{}
+			}
+		case "adv_completed":
+			if steps != 7 {
+				t.Fatalf("got %d progress events", steps)
+			}
+			return
+		}
+	}
+	t.Fatalf("run terminated after %d progress events without adv_completed", steps)
+}
 
 func TestLateDrawCanOnlyAddUsage(t *testing.T) {
 	for _, kind := range []string{"2d", "3d"} {
@@ -94,6 +145,22 @@ func TestSlowSubscriberGetsLifecycleAndBoundedProgress(t *testing.T) {
 		if !slices.Equal(got, want) {
 			t.Fatalf("got %v want %v", got, want)
 		}
+	}
+}
+
+func TestCancelFinishedRun(t *testing.T) {
+	for _, terminal := range []string{"completed", "adv_completed", "cancelled", "error"} {
+		t.Run(terminal, func(t *testing.T) {
+			runner := New(nil, nil, nil, nil)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			run := &activeRun{id: "test", cancel: cancel}
+			runner.runs[run.id] = run
+			run.emit(terminal, nil)
+			if runner.Cancel(run.id) || ctx.Err() != nil {
+				t.Fatal("Cancel must leave a finished run alone and return false")
+			}
+		})
 	}
 }
 

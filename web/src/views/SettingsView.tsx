@@ -65,7 +65,8 @@ export function SettingsView({
   const effectiveDrawSec = drawTimeoutSec >= 60 && drawTimeoutSec <= 3600 ? drawTimeoutSec : 600;
   const effectiveDrawMin = Math.round((effectiveDrawSec / 60) * 10) / 10;
   const [drawMinutesInput, setDrawMinutesInput] = useState(String(Math.max(1, Math.round(effectiveDrawSec / 60))));
-  const dirCheck = validateDirLocal(backupDir || isolatedDir);
+  const customDir = backupDir.trim();
+  const dirCheck = customDir ? validateDirLocal(customDir) : null;
 
   useEffect(() => {
     setProxyUrlInput(proxy.url || '');
@@ -135,13 +136,13 @@ export function SettingsView({
   };
 
   const handleBackup = async () => {
-    if (!dirCheck.ok) {
+    if (dirCheck && !dirCheck.ok) {
       notify(dirCheck.msg, 'warn');
       return;
     }
     setBackingUp(true);
     try {
-      const res = await api.backupDB(backupDir || isolatedDir);
+      const res = await api.backupDB(customDir || isolatedDir);
       notify(`已备份至 ${res.path}`, 'ok');
     } catch (err) {
       notify(`备份失败: ${(err as Error).message}`, 'warn');
@@ -394,18 +395,18 @@ export function SettingsView({
           <div style={{ borderTop: '1px solid var(--line)', paddingTop: 16 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
               <span style={{ fontSize: '0.8rem', fontWeight: 600, color: 'var(--ink-2)' }}>本地备份根目录</span>
-              <span className={`status-dual ${dirCheck.ok ? 'ok' : 'bad'}`} style={{ fontSize: '0.74rem' }}>
+              {dirCheck && <span className={`status-dual ${dirCheck.ok ? 'ok' : 'bad'}`} style={{ fontSize: '0.74rem' }}>
                 <span className="s-dot" />
                 {dirCheck.ok ? '自动套层隔离' : '已拦截非法路径'}
-              </span>
+              </span>}
             </div>
             <input
-              className={`input mono ${dirCheck.ok ? '' : 'error'}`}
+              className={`input mono ${dirCheck?.ok === false ? 'error' : ''}`}
               value={backupDir}
               onChange={(e) => onBackupDirChange(e.target.value)}
             />
-            <div style={{ fontSize: '0.76rem', marginTop: 6, color: dirCheck.ok ? 'var(--ok)' : 'var(--bad)' }}>
-              {dirCheck.ok ? (
+            <div style={{ fontSize: '0.76rem', marginTop: 6, color: !dirCheck ? 'var(--ink-3)' : dirCheck.ok ? 'var(--ok)' : 'var(--bad)' }}>
+              {!dirCheck ? '尚未设置（默认保存在主数据目录）' : dirCheck.ok ? (
                 <>
                   实际写入：<code className="mono" style={{ fontWeight: 600 }}>{dirCheck.resolved}/</code>
                 </>
@@ -440,7 +441,7 @@ export function SettingsView({
             <button className="btn-line" disabled={syncing} onClick={handleSync} data-tip="从 lm.ikale.io / jsdmirror 同步最新模型指纹参考库">
               {syncing ? '同步中…' : '更新指纹库'}
             </button>
-            <button className="btn-cta" style={{ height: 32, padding: '0 16px', fontSize: '0.82rem' }} disabled={backingUp || !dirCheck.ok} onClick={handleBackup}>
+            <button className="btn-cta" style={{ height: 32, padding: '0 16px', fontSize: '0.82rem' }} disabled={backingUp || dirCheck?.ok === false} onClick={handleBackup}>
               {backingUp ? '备份中…' : '立即备份'}
             </button>
           </div>

@@ -164,6 +164,11 @@ func (rn *Runner) Cancel(runID string) bool {
 	if !ok {
 		return false
 	}
+	ar.mu.Lock()
+	defer ar.mu.Unlock()
+	if ar.done {
+		return false
+	}
 	ar.cancel()
 	return true
 }

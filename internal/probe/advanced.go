@@ -6,8 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"math/rand/v2"
+	"net"
+	"net/http"
 	"regexp"
 	"slices"
 	"strconv"
@@ -106,29 +109,35 @@ func (test *advancedProbe) finish() store.AdvancedTestItem {
 	return test.AdvancedTestItem
 }
 
-var tokenTexts = []string{"a", strings.Repeat("龘𠮷靐齉", 4), strings.Repeat("👩🏽‍💻🚀🧑‍🔬🌈", 3), "数据分析 API 请求成功 Hello 世界 cloud 数据库", "if (a!=b){x+=y;} // a->b::c;", strings.Repeat("1234567890", 4) + "12345678"}
+var tokenTexts = []string{"a", strings.Repeat("龘𠮷靐齉", 4), strings.Repeat("👩🏽‍💻🚀🧑‍🔬🌈", 3), "数据分析 API 请求成功 Hello 世界 cloud 数据库", "if (a!=b){x+=y;} // a->b::c;", strings.Repeat("1234567890", 4) + "12345678", "a b c d e f g h"}
+var tokenLabels = [...]string{"基线", "生僻汉字", "组合表情", "中英文混排", "代码符号", "长数字", "空格分隔字母"}
+
+const tokenFeatureCount = len(tokenLabels) - 1
 
 type tokenProfile struct {
-	Family     string     `json:"family"`
-	Reference  [5]int     `json:"reference"`
-	Deviations [5]float64 `json:"deviationsPct"`
-	Mean       float64    `json:"meanPct"`
+	Family     string                      `json:"family"`
+	Reference  [tokenFeatureCount]int      `json:"reference"`
+	Deviations [tokenFeatureCount]*float64 `json:"deviationsPct"`
+	Mean       float64                     `json:"meanPct"`
 }
 
-func matchTokens(deltas [5]int) []tokenProfile {
+func matchTokens(deltas [tokenFeatureCount]*int, completed int) []tokenProfile {
 	profiles := []tokenProfile{
-		{Family: "o200k_base", Reference: [5]int{40, 51, 10, 17, 16}},
-		{Family: "cl100k_base", Reference: [5]int{44, 72, 14, 17, 16}},
-		{Family: "deepseek", Reference: [5]int{40, 45, 14, 17, 16}},
-		{Family: "qwen", Reference: [5]int{24, 33, 10, 17, 48}},
-		{Family: "claude", Reference: [5]int{36, 60, 15, 17, 6}},
+		{Family: "o200k_base", Reference: [...]int{40, 51, 10, 17, 16, 8}},
+		{Family: "cl100k_base", Reference: [...]int{44, 72, 14, 17, 16, 8}},
+		{Family: "deepseek", Reference: [...]int{40, 45, 14, 17, 16, 8}},
+		{Family: "qwen", Reference: [...]int{24, 33, 10, 17, 48, 8}},
+		{Family: "claude", Reference: [...]int{36, 60, 15, 17, 6, 8}},
 	}
 	for index := range profiles {
 		profile := &profiles[index]
 		for position, want := range profile.Reference {
-			deviation := 100 * math.Abs(float64(deltas[position]-want)) / float64(want)
-			profile.Deviations[position] = round2(deviation)
-			profile.Mean += deviation / float64(len(deltas))
+			if deltas[position] == nil {
+				continue
+			}
+			deviation := 100 * math.Abs(float64(*deltas[position]-want)) / float64(want)
+			profile.Deviations[position] = new(round2(deviation))
+			profile.Mean += deviation / float64(completed)
 		}
 		profile.Mean = round2(profile.Mean)
 	}
@@ -137,11 +146,49 @@ func matchTokens(deltas [5]int) []tokenProfile {
 }
 
 func RunTokenizerFingerprint(ctx context.Context, client *provider.Client, config provider.ChannelConfig, model string) store.AdvancedTestItem {
-	ctx, cancel := context.WithTimeout(ctx, 180*time.Second)
+	return RunTokenizerFingerprintWithProgress(ctx, client, config, model, nil)
+}
+
+func retryTokenProbe(status int, err error) bool {
+	if err == nil || errors.Is(err, context.Canceled) {
+		return false
+	}
+	var networkError net.Error
+	var operationError *net.OpError
+	return status == http.StatusRequestTimeout || status == http.StatusGatewayTimeout ||
+		errors.Is(err, context.DeadlineExceeded) || errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.As(err, &operationError) || (errors.As(err, &networkError) && networkError.Timeout())
+}
+
+func RunTokenizerFingerprintWithProgress(ctx context.Context, client *provider.Client, config provider.ChannelConfig, model string, onProgress func(done, total int, label string)) store.AdvancedTestItem {
+	ctx, cancel := context.WithTimeout(ctx, 240*time.Second)
 	defer cancel()
-	config.TimeoutSec = 45
+	config.TimeoutSec = int(min(90*time.Second, config.Timeout()) / time.Second)
 	test := newAdvanced(ctx, client, config, "tokenizer", model, "off")
 	test.request.MaxTokens = 16
+	callTokenProbe := func(prompt string) (provider.CallResult, error) {
+		response, err := test.call(prompt, nil)
+		if ctx.Err() == nil && retryTokenProbe(response.StatusCode, err) {
+			return test.call(prompt, nil)
+		}
+		return response, err
+	}
+	counts := make([]int, len(tokenTexts))
+	baseline, err := callTokenProbe(tokenTexts[0])
+	test.record(baseline, err)
+	counts[0] = baseline.Usage.InputTokens
+	if onProgress != nil {
+		onProgress(1, len(tokenTexts), tokenLabels[0])
+	}
+	if err != nil {
+		return test.finish()
+	}
+	if counts[0] <= 0 {
+		test.Status, test.Summary, test.Detail = "skipped", "接口未提供输入用量，无法比较。", "缺少输入词元数。"
+		test.Raw = asJSON(map[string]any{"texts": tokenTexts[:1], "counts": counts[:1]})
+		return test.finish()
+	}
+	overhead := counts[0] - 1
 	type measurement struct {
 		index    int
 		response provider.CallResult
@@ -149,57 +196,77 @@ func RunTokenizerFingerprint(ctx context.Context, client *provider.Client, confi
 	}
 	results := make(chan measurement, 3)
 	measure := func(index int) {
-		response, err := test.call(tokenTexts[index], nil)
+		response, err := callTokenProbe(tokenTexts[index])
 		results <- measurement{index, response, err}
 	}
 
-	counts := make([]int, len(tokenTexts))
-	measure(0)
-	next, pending := 1, 1
-	for pending > 0 {
-		result := <-results
-		pending--
-		test.record(result.response, result.err)
-		counts[result.index] = result.response.Usage.InputTokens
-		if test.Status == "" && counts[result.index] <= 0 {
-			test.Status, test.Summary, test.Detail = "skipped", "接口未提供输入用量，无法比较。", "缺少输入词元数。"
-		}
-		if test.Status != "" {
-			cancel()
-			continue
-		}
-		for next < len(tokenTexts) && pending < cap(results) {
+	var deltas [tokenFeatureCount]*int
+	failures := make(map[string]string)
+	completed := 0
+	next, pending := 1, 0
+	for next < len(tokenTexts) || pending > 0 {
+		for next < len(tokenTexts) && pending < cap(results) && ctx.Err() == nil {
 			go measure(next)
 			next++
 			pending++
 		}
-	}
-	if test.Status != "" {
-		if test.Raw == "" {
-			test.Raw = asJSON(map[string]any{"texts": tokenTexts[:next], "counts": counts[:next]})
+		if pending == 0 {
+			break
 		}
+		result := <-results
+		pending--
+		test.record(result.response, nil)
+		index := result.index
+		counts[index] = result.response.Usage.InputTokens
+		switch {
+		case result.err != nil:
+			failures[tokenLabels[index]] = logger.Redact(result.err.Error(), config.APIKey)
+		case counts[index] <= 0:
+			failures[tokenLabels[index]] = "缺少输入词元数。"
+		default:
+			deltas[index-1] = new(counts[index] - overhead)
+			completed++
+		}
+		if onProgress != nil {
+			onProgress(next-pending, len(tokenTexts), tokenLabels[index])
+		}
+	}
+	for _, label := range tokenLabels[next:] {
+		failures[label] = "检测时间已用尽，未发起请求。"
+	}
+	evidence := map[string]any{"texts": tokenTexts, "counts": counts, "overhead": overhead, "deltas": deltas, "errors": failures}
+	coverage := fmt.Sprintf("已完成 %d/%d 组特征核验", completed, tokenFeatureCount)
+	if errors.Is(ctx.Err(), context.Canceled) || completed < 4 {
+		test.Status, test.ScorePct, test.Summary = "bad", -1, coverage+"，不足 4 组，无法评分。"
+		if errors.Is(ctx.Err(), context.Canceled) {
+			test.Status, test.Summary = "skipped", "检测已取消。"
+		}
+		test.Raw = asJSON(evidence)
 		return test.finish()
 	}
-	overhead := counts[0] - 1
-	var deltas [5]int
-	for index, count := range counts[1:] {
-		deltas[index] = count - overhead
-	}
-	profiles := matchTokens(deltas)
+	profiles := matchTokens(deltas, completed)
 	best := profiles[0]
-	for index, label := range []string{"生僻汉字", "组合表情", "中英文混排", "代码符号", "长数字"} {
-		test.check(label, best.Deviations[index] == 0, fmt.Sprintf("实测增量 %d，参考 %d，偏差 %.2f%%", deltas[index], best.Reference[index], best.Deviations[index]))
+	for index, label := range tokenLabels[1:] {
+		if deltas[index] == nil {
+			test.check(label, false, "未取得有效计数，不计入评分。")
+			continue
+		}
+		deviation := *best.Deviations[index]
+		test.check(label, deviation == 0, fmt.Sprintf("实测增量 %d，参考 %d，偏差 %.2f%%", *deltas[index], best.Reference[index], deviation))
 	}
 	test.ScorePct = round2(max(0, 100-best.Mean))
 	test.Status, test.Summary = "bad", "输入计数与参考词表差别较大。"
-	if best.Mean == 0 {
-		test.Status, test.Summary = "ok", "五组文字的计数都与参考词表一致。"
+	if completed < tokenFeatureCount {
+		test.Status, test.Summary = "warn", coverage+"，仅按有效计数评分。"
+	} else if best.Mean == 0 {
+		test.Status, test.Summary = "ok", "六组文字的计数都与参考词表一致。"
 	} else if best.Mean <= 10 {
 		test.Status, test.Summary = "warn", "部分文字的计数与参考词表不同。"
 	}
 	test.SecondaryMetric = best.Family
 	test.Detail = fmt.Sprintf("最接近 %s，平均偏差 %.2f%%。以单词元“a”为基线，扣除固定对话模板开销。参考版本包括 DeepSeek-V3、Qwen2.5 和早期 Claude，不能据此确定具体模型。", best.Family, best.Mean)
-	test.Raw = asJSON(map[string]any{"texts": tokenTexts, "counts": counts, "overhead": overhead, "deltas": deltas, "profiles": profiles})
+	evidence["profiles"] = profiles
+	test.Raw = asJSON(evidence)
 	return test.finish()
 }
 

@@ -179,7 +179,9 @@ export function CompareView({ channels, records, onOpenReport, onBatchRetest }: 
                           <div style={{ display: 'inline-flex', alignItems: 'center', gap: 9 }}>
                             <FingerprintMosaicCanvas seed={r.fpSeed || r.id} isBad={r.fpStatus === 'bad'} size={24} className="fp-mini-mosaic" />
                             <span className={`mono ${r.fpStatus === 'ok' ? 'sp-fast' : r.fpStatus === 'bad' ? 'sp-slow' : ''}`} style={{ fontWeight: 700 }}>
-                              {r.fpStatus === 'skipped' ? '未测' : `${auth.toFixed(1)}%`}
+                              {r.fpStatus === 'warn' ? '待校准'
+                                : (r.fpStatus === 'ok' || r.fpStatus === 'bad') && Number.isFinite(auth)
+                                  ? `${auth.toFixed(1)}%` : '—'}
                             </span>
                           </div>
                         </td>

@@ -3,6 +3,8 @@ package store
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
+	"time"
 )
 
 type AdvancedSubCheck struct {
@@ -156,11 +158,20 @@ func (st *Store) SaveSchedule(schedule Schedule, sample *ScheduleRun) error {
 		return err
 	}
 	if sample != nil {
-		body, err := json.Marshal(sample)
+		run := *sample
+		run.ScheduleID = schedule.ID
+		now := time.Now().UTC()
+		if run.ID == "" {
+			run.ID = fmt.Sprintf("sample_%s_%d", schedule.ID, now.UnixNano())
+		}
+		if run.CreatedAt == "" {
+			run.CreatedAt = now.Format(time.RFC3339Nano)
+		}
+		body, err := json.Marshal(run)
 		if err != nil {
 			return err
 		}
-		if _, err = tx.Exec(`INSERT INTO schedule_runs(id,schedule_id,record_id,created_at,data) VALUES(?,?,?,?,?)`, sample.ID, schedule.ID, sample.RecordID, sample.CreatedAt, string(body)); err != nil {
+		if _, err = tx.Exec(`INSERT INTO schedule_runs(id,schedule_id,record_id,created_at,data) VALUES(?,?,?,?,?)`, run.ID, run.ScheduleID, run.RecordID, run.CreatedAt, string(body)); err != nil {
 			return err
 		}
 	}

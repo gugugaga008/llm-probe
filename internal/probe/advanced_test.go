@@ -68,7 +68,7 @@ func (m *advancedMock) reply(prompt string) (string, int) {
 		return "not a valid answer", 1
 	}
 	if index := slicesIndex(tokenTexts, prompt); index >= 0 {
-		counts := [...]int{10, 49, 60, 19, 26, 25}
+		counts := [...]int{10, 49, 60, 19, 26, 25, 17}
 		return "ok", counts[index]
 	}
 	if strings.Contains(prompt, "Read the six device notices") {
@@ -253,9 +253,9 @@ func TestAdvancedProbesPassAcrossProtocols(t *testing.T) {
 				var raw struct {
 					Texts    []string
 					Overhead int
-					Deltas   [5]int
+					Deltas   [6]int
 				}
-				if err := json.Unmarshal([]byte(result.Raw), &raw); err != nil || len(raw.Texts) != 6 || raw.Texts[0] != "a" || raw.Overhead != 9 || raw.Deltas != [5]int{40, 51, 10, 17, 16} {
+				if err := json.Unmarshal([]byte(result.Raw), &raw); err != nil || len(raw.Texts) != 7 || raw.Texts[0] != "a" || raw.Overhead != 9 || raw.Deltas != [6]int{40, 51, 10, 17, 16, 8} {
 					t.Fatalf("unexpected baseline or token counts: %+v err=%v", raw, err)
 				}
 			}
@@ -290,7 +290,7 @@ func TestTokenizerFingerprintScheduling(t *testing.T) {
 				t.Errorf("unexpected tokenizer request: %v", body)
 			}
 			deadline, ok := request.Context().Deadline()
-			if !ok || time.Until(deadline) != 45*time.Second {
+			if !ok || time.Until(deadline) != 90*time.Second {
 				t.Errorf("unexpected probe timeout: %v", time.Until(deadline))
 			}
 			prompt := mock.prompt(body)
@@ -302,39 +302,150 @@ func TestTokenizerFingerprintScheduling(t *testing.T) {
 			payload := fmt.Sprintf(`{"usage":{"prompt_tokens":%d,"completion_tokens":1}}`, count)
 			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(payload))}, nil
 		})
-		cfg := provider.ChannelConfig{Proto: provider.ProtoOpenAI, BaseURL: "https://example.test", TimeoutSec: 10}
+		cfg := provider.ChannelConfig{Proto: provider.ProtoOpenAI, BaseURL: "https://example.test", TimeoutSec: 120}
 		result := RunTokenizerFingerprint(t.Context(), client, cfg, "test")
 		if elapsed := time.Since(started); elapsed != 3*latency {
 			t.Fatalf("expected baseline and two concurrent batches, took %v", elapsed)
 		}
-		if result.Status != "ok" || result.InputTokens != 189 || result.OutputTokens != len(tokenTexts) {
+		if result.Status != "ok" || result.InputTokens != 206 || result.OutputTokens != len(tokenTexts) {
 			t.Fatalf("unexpected tokenizer result: %+v", result)
 		}
 	})
 }
 
-func TestTokenizerFingerprintFeatureFailure(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		var calls atomic.Int32
-		client := provider.NewClient()
-		client.HTTP.Transport = tokenizerTransport(func(request *http.Request) (*http.Response, error) {
-			switch calls.Add(1) {
-			case 1:
-				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"usage":{"prompt_tokens":10}}`))}, nil
-			case 2:
-				time.Sleep(time.Second)
-				return &http.Response{StatusCode: http.StatusTooManyRequests, Body: http.NoBody}, nil
-			default:
-				<-request.Context().Done()
-				return nil, request.Context().Err()
+func TestTokenizerFingerprintBaselineRetry(t *testing.T) {
+	for _, failures := range []int32{1, 2} {
+		t.Run(fmt.Sprintf("%d transient failures", failures), func(t *testing.T) {
+			var attempts, features atomic.Int32
+			mock := &advancedMock{}
+			client := provider.NewClient()
+			client.HTTP.Transport = tokenizerTransport(func(request *http.Request) (*http.Response, error) {
+				var body map[string]any
+				if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
+					return nil, err
+				}
+				prompt := mock.prompt(body)
+				if prompt == "a" {
+					if attempts.Add(1) <= failures {
+						return nil, io.ErrUnexpectedEOF
+					}
+				} else {
+					features.Add(1)
+				}
+				_, count := mock.reply(prompt)
+				payload := fmt.Sprintf(`{"usage":{"prompt_tokens":%d}}`, count)
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(payload))}, nil
+			})
+			cfg := provider.ChannelConfig{Proto: provider.ProtoOpenAI, BaseURL: "https://example.test"}
+			result := RunTokenizerFingerprint(t.Context(), client, cfg, "test")
+			if attempts.Load() != 2 {
+				t.Fatalf("got %d baseline attempts, want 2", attempts.Load())
+			}
+			if failures == 1 && (int(features.Load()) != tokenFeatureCount || result.Status != "ok") {
+				t.Fatalf("expected recovery, got %d features and %+v", features.Load(), result)
+			}
+			if failures == 2 && (features.Load() != 0 || result.Status != "bad") {
+				t.Fatalf("expected baseline failure, got %d features and %+v", features.Load(), result)
 			}
 		})
-		cfg := provider.ChannelConfig{Proto: provider.ProtoOpenAI, BaseURL: "https://example.test"}
-		result := RunTokenizerFingerprint(t.Context(), client, cfg, "test")
-		if calls.Load() != 4 || result.LatencyMs != 1000 || result.Status != "bad" || !strings.Contains(result.Raw, "HTTP 429") {
-			t.Fatalf("expected prompt cancellation with original error, got %d calls and %+v", calls.Load(), result)
+	}
+}
+
+func TestTokenizerFingerprintFeatureFailuresAndProgress(t *testing.T) {
+	for _, scenario := range []struct {
+		name            string
+		failed, timeout int
+		recover         bool
+		elapsed         time.Duration
+		status          string
+		score           float64
+	}{
+		{"retry succeeds", 1, 120, true, 90 * time.Second, "ok", 100},
+		{"one timeout", 1, 10, false, 20 * time.Second, "warn", 100},
+		{"two timeouts capped per attempt", 2, 150, false, 180 * time.Second, "warn", 100},
+		{"insufficient measurements", 3, 10, false, 20 * time.Second, "bad", -1},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var calls [7]atomic.Int32
+				mock := &advancedMock{}
+				client := provider.NewClient()
+				client.HTTP.Transport = tokenizerTransport(func(request *http.Request) (*http.Response, error) {
+					var body map[string]any
+					if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
+						return nil, err
+					}
+					prompt := mock.prompt(body)
+					index := slicesIndex(tokenTexts, prompt)
+					attempt := calls[index].Add(1)
+					if index > 0 && index <= scenario.failed && (!scenario.recover || attempt == 1) {
+						<-request.Context().Done()
+						return nil, request.Context().Err()
+					}
+					_, count := mock.reply(prompt)
+					payload := fmt.Sprintf(`{"usage":{"prompt_tokens":%d,"completion_tokens":1}}`, count)
+					return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(payload))}, nil
+				})
+				cfg := provider.ChannelConfig{Proto: provider.ProtoOpenAI, BaseURL: "https://example.test", TimeoutSec: scenario.timeout}
+				seen := make(map[string]bool)
+				result := RunTokenizerFingerprintWithProgress(t.Context(), client, cfg, "test", func(done, total int, label string) {
+					if done != len(seen)+1 || total != 7 || label == "" || seen[label] || (done == 1 && label != tokenLabels[0]) {
+						t.Errorf("unexpected progress %d/%d %q after %v", done, total, label, seen)
+					}
+					seen[label] = true
+				})
+				if len(seen) != 7 || result.LatencyMs != scenario.elapsed.Milliseconds() || result.Status != scenario.status || result.ScorePct != scenario.score {
+					t.Fatalf("progress %v, result %+v", seen, result)
+				}
+				for index := range calls {
+					want := 1
+					if index > 0 && index <= scenario.failed {
+						want = 2
+					}
+					if got := calls[index].Load(); int(got) != want {
+						t.Errorf("probe %d attempted %d times, want %d", index, got, want)
+					}
+				}
+				if !scenario.recover && (!strings.Contains(result.Summary, fmt.Sprintf("已完成 %d/6 组特征核验", 6-scenario.failed)) || !strings.Contains(result.Raw, "deadline exceeded")) {
+					t.Fatalf("missing coverage or error: %+v", result)
+				}
+			})
+		})
+	}
+}
+
+func TestTokenizerFingerprintScoresOnlyValidCounts(t *testing.T) {
+	var calls atomic.Int32
+	mock := &advancedMock{}
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		calls.Add(1)
+		var body map[string]any
+		if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
+			t.Error(err)
+			return
 		}
-	})
+		prompt := mock.prompt(body)
+		_, count := mock.reply(prompt)
+		switch prompt {
+		case tokenTexts[1]:
+			http.Error(writer, "rejected private-key", http.StatusTooManyRequests)
+			return
+		case tokenTexts[4]:
+			count++
+		case tokenTexts[6]:
+			count = 0
+		}
+		fmt.Fprintf(writer, `{"usage":{"prompt_tokens":%d}}`, count)
+	}))
+	defer server.Close()
+	cfg := provider.ChannelConfig{Proto: provider.ProtoOpenAI, BaseURL: server.URL, APIKey: "private-key"}
+	result := RunTokenizerFingerprint(t.Context(), provider.NewClient(), cfg, "test")
+	if calls.Load() != 7 || result.Status != "warn" || result.SecondaryMetric != "o200k_base" || result.ScorePct != 98.53 {
+		t.Fatalf("expected one deviation of 1/17 across four features, got %d calls and %+v", calls.Load(), result)
+	}
+	if !strings.Contains(result.Raw, "HTTP 429") || strings.Contains(result.Raw, cfg.APIKey) || !strings.Contains(result.Summary, "4/6") {
+		t.Fatalf("unexpected failure evidence: %+v", result)
+	}
 }
 
 func TestTokenizerFingerprintStopsOnMissingBaselineUsage(t *testing.T) {

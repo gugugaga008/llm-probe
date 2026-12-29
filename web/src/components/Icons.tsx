@@ -395,16 +395,16 @@ export function PixelBrandCanvas({ sprite, size = 56, theme }: { sprite: string;
     if (!ctx) return;
     const key = PIXEL_SPRITES[sprite] ? sprite : inferModelBrand(sprite, undefined, 'openai');
     const sp = PIXEL_SPRITES[key] || PIXEL_SPRITES.openai;
-    const col = getComputedStyle(document.documentElement).getPropertyValue('--ink').trim() || '#09090B';
+    const activeTheme = theme ?? document.documentElement.dataset.theme;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     const cell = canvas.width / 16;
-    ctx.fillStyle = col;
+    ctx.fillStyle = activeTheme === 'dark' ? '#F4F4F6' : activeTheme === 'warm' ? '#181613' : '#09090B';
     sp.forEach((row, y) => {
       for (let x = 0; x < 16; x++) {
         if (row[x] === 'X') ctx.fillRect(Math.floor(x * cell), Math.floor(y * cell), Math.ceil(cell), Math.ceil(cell));
       }
     });
-  }, [sprite, theme]);
+  }, [sprite, theme, size]);
 
   return <canvas ref={ref} className="pixel-brand-canvas" width={size} height={size} style={{ width: size, height: size }} />;
 }
