@@ -1,14 +1,19 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './api/client';
 import type {
+  AuditEventPayloads,
   AuditOptions,
   AuditRecord,
+  AuditStage,
   Channel,
   DBStats,
   DensityMode,
   DrawPool,
+  DrawingProgress,
   Effort,
+  HealthCheckItem,
   LibraryInfo,
+  PelicanProgress,
   ProxyConfig,
   RefModel,
   ScaleMode,
@@ -17,6 +22,7 @@ import type {
   ViewName,
 } from './types';
 import { PROTO_INFO } from './types';
+import { mergeChecks } from './utils/audit';
 import { BrandIcon } from './components/Icons';
 import { Header } from './components/Header';
 import { LogDrawer } from './components/LogDrawer';
@@ -28,6 +34,8 @@ import { HistoryView } from './views/HistoryView';
 import { HomeView, type LiveSampleState } from './views/HomeView';
 import { ReportView } from './views/ReportView';
 import { SettingsView } from './views/SettingsView';
+
+type AuditEvents = AuditEventPayloads & { sample: LiveSampleState };
 
 interface ToastItem {
   id: number;
@@ -154,6 +162,8 @@ export function App() {
     fpRounds: 3,
     fpForceLow: true,
     tokenizer: true,
+    checkHealth: true,
+    checkTools: false,
     pelicanMode: '2d',
     drawPromptMode: 'random',
     drawPromptTitle: '',
@@ -164,13 +174,19 @@ export function App() {
   const [elapsedSec, setElapsedSec] = useState(0);
   const [liveSamples, setLiveSamples] = useState<LiveSampleState[]>([]);
   const [liveStatusText, setLiveStatusText] = useState('');
-  const [pendingPelicans, setPendingPelicans] = useState<Record<string, { d2?: boolean; d3?: boolean }>>({});
+  const [stage, setStage] = useState<AuditStage>('started');
+  const [liveHealthChecks, setLiveHealthChecks] = useState<HealthCheckItem[]>([]);
+  const [liveReportId, setLiveReportId] = useState<string | null>(null);
+  const [pendingKinds, setPendingKinds] = useState<PelicanProgress['kind'][]>([]);
+  const [pelicanProgress, setPelicanProgress] = useState<DrawingProgress>({});
+  const [retrying, setRetrying] = useState<Record<string, { d2?: boolean; d3?: boolean }>>({});
 
   const [supplierModalOpen, setSupplierModalOpen] = useState(false);
   const [editingChannel, setEditingChannel] = useState<Channel | null>(null);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   const esRef = useRef<EventSource | null>(null);
+  const drawingOverrides = useRef<Partial<AuditRecord>>({});
   const timerRef = useRef<number | null>(null);
   const startMsRef = useRef<number>(0);
   const toastSeqRef = useRef<number>(1);
@@ -266,6 +282,10 @@ export function App() {
   }, [notify]);
 
   const stopStream = useCallback(() => {
+    drawingOverrides.current = {};
+    setPelicanProgress({});
+    setPendingKinds([]);
+    setLiveReportId(null);
     if (esRef.current) {
       esRef.current.close();
       esRef.current = null;
@@ -526,8 +546,10 @@ export function App() {
       pushRoute('/');
       setIsRunning(true);
       setElapsedSec(0);
+      setStage('started');
+      setLiveHealthChecks([]);
       setLiveSamples(opts.fpRounds > 0 ? makePendingSamples(opts.fpRounds) : []);
-      setLiveStatusText('正在直连采样…');
+      setLiveStatusText('正在连接中转站…');
 
       startMsRef.current = Date.now();
       timerRef.current = window.setInterval(() => {
@@ -546,26 +568,56 @@ export function App() {
 
         const es = new EventSource(`/api/audits/${newRunId}/events`);
         esRef.current = es;
+        let checks: HealthCheckItem[] = [];
+        const mergeLiveRecord = (record: AuditRecord) => {
+          checks = mergeChecks(checks, record.healthChecks ?? []);
+          return { ...record, healthChecks: checks.length ? checks : undefined, ...drawingOverrides.current };
+        };
 
-        const parseData = <T,>(e: MessageEvent): T | null => {
+        const parseData = <Payload,>(data: string): Payload | null => {
           try {
-            const env = JSON.parse(e.data) as { payload?: T };
-            return (env.payload ?? null) as T | null;
+            const envelope = JSON.parse(data);
+            return envelope && 'payload' in envelope ? envelope.payload : envelope;
           } catch {
             return null;
           }
         };
 
-        es.addEventListener('stage', (e) => {
-          const d = parseData<{ stage?: string; message?: string; error?: string }>(e as MessageEvent);
-          if (!d) return;
-          if (d.stage === 'speed_done') setLiveStatusText('测速已完成，等待指纹与鹈鹕采样…');
-          else if (d.stage === 'speed_error') setLiveStatusText(`测速异常：${d.error || '未知错误'}`);
-          else if (d.message) setLiveStatusText(d.message);
+        const onAuditEvent = <Name extends keyof AuditEvents>(
+          name: Name,
+          handle: (payload: AuditEvents[Name] | null) => void
+        ) => {
+          es.addEventListener(name, (event) => {
+            if ('data' in event && typeof event.data === 'string' && event.data) {
+              handle(parseData<AuditEvents[Name]>(event.data));
+            }
+          });
+        };
+
+        onAuditEvent('stage', (data) => {
+          const labels: Record<AuditStage, string> = {
+            started: '正在连接中转站…',
+            speed: '正在测速…',
+            checks: '正在核验模型能力…',
+            drawing: '正在生成画面…',
+          };
+          if (!data || !labels[data.stage]) return;
+          setStage(data.stage);
+          setLiveStatusText(data.message || labels[data.stage]);
         });
 
-        es.addEventListener('sample', (e) => {
-          const u = parseData<LiveSampleState>(e as MessageEvent);
+        onAuditEvent('health_item', (item) => {
+          if (!item?.key) return;
+          checks = mergeChecks(checks, [item]);
+          setLiveHealthChecks(checks);
+        });
+
+        onAuditEvent('pelican_progress', (progress) => {
+          if (progress?.kind !== '2d' && progress?.kind !== '3d') return;
+          setPelicanProgress((prev) => ({ ...prev, [progress.kind]: progress }));
+        });
+
+        onAuditEvent('sample', (u) => {
           if (!u) return;
           setLiveSamples((prev) => {
             const next = prev.length ? [...prev] : makePendingSamples(Math.max(u.index + 1, opts.fpRounds || 1));
@@ -584,25 +636,25 @@ export function App() {
           });
         });
 
-        es.addEventListener('pelican', (e) => {
-          const d = parseData<{ kind?: string; state?: string; time?: number; ok?: boolean; error?: string }>(e as MessageEvent);
+        onAuditEvent('pelican', (d) => {
           if (!d) return;
           const k = String(d.kind || '').toUpperCase();
           if (d.state === 'running') {
-            setLiveStatusText(`正在生成鹈鹕 ${k}…`);
+            setLiveStatusText(`正在生成 ${k} 画面…`);
           } else if (d.ok) {
-            setLiveStatusText(`鹈鹕 ${k} 完成（${(d.time || 0).toFixed(1)}s）`);
+            setLiveStatusText(`${k} 画面已完成（${(d.time || 0).toFixed(1)}s）`);
           } else if (d.state === 'error' || d.error) {
-            setLiveStatusText(`鹈鹕 ${k} 生成失败：${d.error || '未知错误'}`);
+            setLiveStatusText(`${k} 画面生成失败：${d.error || '未知错误'}`);
           }
         });
 
-        es.addEventListener('core_ready', (e) => {
-          const d = parseData<{ record?: AuditRecord; pendingPelican?: string[] }>(e as MessageEvent);
-          if (!d || !d.record) return;
-          const saved = d.record;
-          const pend = d.pendingPelican || [];
-          // Core (Speed + Fingerprint) is done: stop blocking the home console and show report immediately!
+        onAuditEvent('core_ready', (data) => {
+          if (!data?.record) return;
+          const saved = mergeLiveRecord(data.record);
+          const pend = data.pendingPelican ?? [];
+          setLiveReportId(saved.id);
+          setLiveHealthChecks(checks);
+          setPendingKinds(pend);
           if (timerRef.current !== null) {
             window.clearInterval(timerRef.current);
             timerRef.current = null;
@@ -615,50 +667,33 @@ export function App() {
           setView('report');
           pushRoute(buildPathForView('report', saved.id));
           if (pend.length > 0) {
-            setPendingPelicans((prev) => ({
-              ...prev,
-              [saved.id]: { d2: pend.includes('2d'), d3: pend.includes('3d') },
-            }));
-            notify('测速与指纹已完成，鹈鹕继续在后台生成…', 'ok');
+            setStage('drawing');
+            notify('检测结果已就绪，正在后台绘图…', 'ok');
           } else {
             notify(`「${saved.channelName}」检测完成`, 'ok');
           }
           void refreshSettings();
         });
 
-        es.addEventListener('pelican_update', (e) => {
-          const d = parseData<{
-            record?: AuditRecord;
-            kind?: '2d' | '3d';
-            state?: string;
-            ok?: boolean;
-            error?: string;
-          }>(e as MessageEvent);
-          if (!d) return;
-          if (d.record) {
-            const updated = d.record;
-            setRecords((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
-            setPendingPelicans((prev) => {
-              const cur = prev[updated.id];
-              if (!cur) return prev;
-              const next = { ...cur };
-              if (d.kind === '2d') delete next.d2;
-              if (d.kind === '3d') delete next.d3;
-              if (!next.d2 && !next.d3) {
-                const copy = { ...prev };
-                delete copy[updated.id];
-                return copy;
-              }
-              return { ...prev, [updated.id]: next };
-            });
+        onAuditEvent('pelican_update', (data) => {
+          if (!data) return;
+          const { kind, record, ok, error } = data;
+          if (kind) {
+            setPelicanProgress((prev) => ({ ...prev, [kind]: undefined }));
+            setPendingKinds((prev) => prev.filter((pending) => pending !== kind));
           }
-          const lbl = d.kind === '2d' ? '2D' : '3D';
-          if (d.ok) notify(`${lbl} 鹈鹕生成完成`, 'ok');
-          else if (d.error) notify(`${lbl} 鹈鹕生成失败：${d.error}`, 'warn');
+          if (record) {
+            const updated = mergeLiveRecord(record);
+            setLiveHealthChecks(checks);
+            setRecords((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+          }
+          const lbl = kind === '2d' ? '2D' : '3D';
+          if (ok) notify(`${lbl} 画面已完成`, 'ok');
+          else if (error) notify(`${lbl} 画面生成失败：${error}`, 'warn');
         });
 
-        es.addEventListener('completed', (e) => {
-          const saved = parseData<AuditRecord>(e as MessageEvent);
+        onAuditEvent('completed', (record) => {
+          const saved = record && mergeLiveRecord(record);
           stopStream();
           setIsRunning(false);
           setRunId(null);
@@ -667,32 +702,21 @@ export function App() {
               const exists = prev.some((r) => r.id === saved.id);
               return exists ? prev.map((r) => (r.id === saved.id ? saved : r)) : [saved, ...prev];
             });
-            setPendingPelicans((prev) => {
-              if (!prev[saved.id]) return prev;
-              const copy = { ...prev };
-              delete copy[saved.id];
-              return copy;
-            });
           }
           void refreshSettings();
         });
 
-        es.addEventListener('error', (e) => {
-          const me = e as MessageEvent;
-          if (typeof me.data === 'string' && me.data.length > 0) {
-            const d = parseData<{ error?: string }>(me);
-            stopStream();
-            setIsRunning(false);
-            setRunId(null);
-            notify(`检测失败：${d?.error || '连接异常'}`, 'warn');
-          }
+        onAuditEvent('error', (data) => {
+          stopStream();
+          setIsRunning(false);
+          setRunId(null);
+          notify(`检测失败：${data?.error || '连接异常'}`, 'warn');
         });
 
         es.addEventListener('cancelled', () => {
           stopStream();
           setIsRunning(false);
           setRunId(null);
-          setPendingPelicans({});
           notify('已取消本次检测', 'info');
         });
       } catch (err) {
@@ -729,7 +753,8 @@ export function App() {
 
   const handleRetryPelican = async (recordId: string, kind: '2d' | '3d', effort?: Effort, reroll?: boolean) => {
     const key = kind === '2d' ? 'd2' : 'd3';
-    setPendingPelicans((prev) => ({
+    const source = esRef.current;
+    setRetrying((prev) => ({
       ...prev,
       [recordId]: { ...(prev[recordId] || {}), [key]: true },
     }));
@@ -743,14 +768,38 @@ export function App() {
     );
     try {
       const updated = await api.retryPelican(recordId, kind, effort, reroll);
-      setRecords((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+      const drawing = kind === '2d'
+        ? {
+            pelican2dSvg: updated.pelican2dSvg,
+            pelican2dNodes: updated.pelican2dNodes,
+            pelican2dError: updated.pelican2dError,
+            pelican2dTime: updated.pelican2dTime,
+          }
+        : {
+            pelican3dHtml: updated.pelican3dHtml,
+            pelican3dError: updated.pelican3dError,
+            pelican3dTime: updated.pelican3dTime,
+          };
+      const retryPatch: Partial<AuditRecord> = { ...drawing };
+      for (const field of ['totalInputTokens', 'totalOutputTokens', 'totalCachedTokens'] as const) {
+        if (updated[field] != null) retryPatch[field] = updated[field];
+      }
       const errMsg = kind === '2d' ? updated.pelican2dError : updated.pelican3dError;
+      if (!errMsg && recordId === liveReportId && source && source === esRef.current) {
+        drawingOverrides.current = { ...drawingOverrides.current, ...retryPatch };
+        setPendingKinds((prev) => prev.filter((pending) => pending !== kind));
+        setPelicanProgress((prev) => ({ ...prev, [kind]: undefined }));
+      }
+      setRecords((prev) => prev.map((record) => {
+        if (record.id !== updated.id) return record;
+        return reroll ? updated : { ...record, ...retryPatch };
+      }));
       if (errMsg) notify(`${kind.toUpperCase()} 绘图失败：${errMsg}`, 'warn');
       else notify(`${kind.toUpperCase()} 绘图已更新${updated.drawPromptTitle ? `（${updated.drawPromptTitle}）` : ''}`, 'ok');
     } catch (err) {
       notify(`重试失败：${(err as Error).message}`, 'warn');
     } finally {
-      setPendingPelicans((prev) => {
+      setRetrying((prev) => {
         const cur = prev[recordId];
         if (!cur) return prev;
         const next = { ...cur };
@@ -785,6 +834,7 @@ export function App() {
     : view === 'report'
       ? records[0] || null
       : null;
+  const isLiveReport = activeReport?.id === liveReportId;
 
   return (
     <>
@@ -862,6 +912,8 @@ export function App() {
                 isRunning={isRunning}
                 elapsedSec={elapsedSec}
                 liveSamples={liveSamples}
+                stage={stage}
+                liveHealthChecks={liveHealthChecks}
                 liveStatusText={liveStatusText}
                 library={library}
                 proxy={proxy}
@@ -930,10 +982,16 @@ export function App() {
               />
             ) : activeReport ? (
               <ReportView
+                key={activeReport.id}
                 record={activeReport}
                 theme={theme}
-                pending2d={Boolean(pendingPelicans[activeReport.id]?.d2)}
-                pending3d={Boolean(pendingPelicans[activeReport.id]?.d3)}
+                stage={isLiveReport && pendingKinds.length ? stage : undefined}
+                liveHealthChecks={isLiveReport ? liveHealthChecks : undefined}
+                pelicanProgress={isLiveReport ? pelicanProgress : undefined}
+                timeoutSec={drawTimeoutSec}
+                retrying={retrying[activeReport.id]}
+                pending2d={isLiveReport && pendingKinds.includes('2d')}
+                pending3d={isLiveReport && pendingKinds.includes('3d')}
                 onBack={() => navigate(prevView === 'report' ? 'history' : prevView)}
                 onRetest={handleQuickRetest}
                 onRetryPelican={(id, kind, effort, reroll) => void handleRetryPelican(id, kind, effort, reroll)}

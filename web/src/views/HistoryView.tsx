@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import type { AuditRecord } from '../types';
 import { EFFORT_LABELS, PROTO_INFO } from '../types';
+import { verdictLabels } from '../utils/audit';
 import { formatTimeShort, getAuthPct, tierTextCls, tpsTier, ttftTier } from '../utils/smartPaste';
 import { BrandIcon } from '../components/Icons';
 
@@ -43,7 +44,7 @@ export function HistoryView({ records, onOpenReport, onClearAll }: HistoryViewPr
                 <th>首字 / 吞吐</th>
                 <th>指纹置信度</th>
                 <th>思考强度</th>
-                <th>裁决</th>
+                <th>检测结论</th>
               </tr>
             </thead>
             <tbody>
@@ -92,7 +93,7 @@ export function HistoryView({ records, onOpenReport, onClearAll }: HistoryViewPr
                     <td>
                       <span className={`status-dual ${r.fpStatus}`}>
                         <span className="s-dot" />
-                        {r.fpVerdict}
+                        {verdictLabels[r.fpStatus]}
                       </span>
                     </td>
                   </tr>

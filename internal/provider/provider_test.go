@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -27,20 +28,71 @@ func TestResolveEndpoints(t *testing.T) {
 	}
 }
 
+func TestResponsesTerminalOutputFallback(t *testing.T) {
+	for _, test := range []struct{ name, deltas, text, thinking string }{
+		{"both", `data: {"type":"response.reasoning_text.delta","delta":"plan"}
+
+data: {"type":"response.output_text.delta","delta":"hello"}
+
+`, "hello", "plan"},
+		{"reasoning only", "data: {\"type\":\"response.reasoning_text.delta\",\"delta\":\"plan\"}\n\n", "", "plan"},
+		{"fallback", "", "hello", "plan"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				writer.Header().Set("Content-Type", "text/event-stream")
+				fmt.Fprint(writer, test.deltas, `data: {"type":"response.completed","response":{"id":"resp","status":"completed","output":[{"type":"reasoning","summary":[{"text":"plan"}]},{"type":"message","content":[{"text":"hello"}]}],"usage":{"input_tokens":2,"output_tokens":3}}}`, "\n\n")
+			}))
+			defer server.Close()
+			var text, thinking string
+			result, err := NewClient().StreamChat(t.Context(), ChannelConfig{Proto: ProtoResponses, BaseURL: server.URL}, ChatRequest{Stream: true}, func(event StreamEvent) {
+				text += event.TextDelta
+				thinking += event.ThinkingDelta
+			})
+			if err != nil || text != test.text || thinking != test.thinking || result.Text != text || result.ThinkingText != thinking || result.Usage.OutputTokens != 3 || !result.SawDone || result.ResponseID != "resp" {
+				t.Fatalf("result=%+v callback=%q/%q err=%v", result, text, thinking, err)
+			}
+		})
+	}
+}
+
+func TestStreamErrors(t *testing.T) {
+	for _, test := range []struct{ proto, event, data, want string }{
+		{ProtoResponses, "response.failed", `{"response":{"status":"failed","error":{"message":"quota"},"usage":{"input_tokens":5}}}`, "quota"},
+		{ProtoResponses, "", `{"type":"error","message":"quota"}`, "quota"},
+		{ProtoAnthropic, "error", `{"type":"error","error":{"message":"overloaded"}}`, "overloaded"},
+		{ProtoOpenAI, "", `{"error":{"message":"invalid model"}}`, "invalid model"},
+		{ProtoOpenAI, "error", `{"message":"quota"}`, "quota"},
+		{ProtoOpenAI, "", `[DONE]`, "empty"},
+	} {
+		t.Run(test.proto+test.event, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				writer.Header().Set("Content-Type", "text/event-stream")
+				fmt.Fprintf(writer, "event: %s\ndata: %s\n\ndata: [DONE]\n\n", test.event, test.data)
+			}))
+			defer server.Close()
+			result, err := NewClient().StreamChat(t.Context(), ChannelConfig{Proto: test.proto, BaseURL: server.URL}, ChatRequest{Stream: true}, nil)
+			if err == nil || !strings.Contains(err.Error(), test.want) || !result.InvalidFrame || (test.event == "response.failed" && result.Usage.InputTokens != 5) {
+				t.Fatalf("result=%+v err=%v", result, err)
+			}
+		})
+	}
+}
+
 func TestStreamThreeProtocols(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/v1/chat/completions", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, "data: {\"model\":\"gpt-5.4-2026\",\"choices\":[{\"delta\":{\"reasoning_content\":\"think \"}}]}\n\n")
-		fmt.Fprint(w, "data: {\"model\":\"gpt-5.4-2026\",\"choices\":[{\"delta\":{\"content\":\"Hello \"}}]}\n\n")
-		fmt.Fprint(w, "data: {\"model\":\"gpt-5.4-2026\",\"choices\":[{\"delta\":{\"content\":\"world\"}}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":5,\"total_tokens\":15}}\n\n")
+		fmt.Fprint(w, "data: {\"id\":\"chat-1\",\"object\":\"chat.completion.chunk\",\"model\":\"gpt-5.4-2026\",\"choices\":[{\"delta\":{\"reasoning_content\":\"think \"}}]}\n\n")
+		fmt.Fprint(w, "data: {\"id\":\"chat-1\",\"object\":\"chat.completion.chunk\",\"model\":\"gpt-5.4-2026\",\"choices\":[{\"delta\":{\"content\":\"Hello \"}}]}\n\n")
+		fmt.Fprint(w, "data: {\"id\":\"chat-1\",\"object\":\"chat.completion.chunk\",\"model\":\"gpt-5.4-2026\",\"choices\":[{\"delta\":{\"content\":\"world\"},\"finish_reason\":\"stop\"}],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":5,\"total_tokens\":15,\"prompt_tokens_details\":{\"cached_tokens\":3}}}\n\n")
 		fmt.Fprint(w, "data: [DONE]\n\n")
 	})
 	mux.HandleFunc("/v1/responses", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
 		fmt.Fprint(w, "event: response.reasoning_summary_text.delta\ndata: {\"type\":\"response.reasoning_summary_text.delta\",\"delta\":\"plan\"}\n\n")
 		fmt.Fprint(w, "event: response.output_text.delta\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"RespOK\"}\n\n")
-		fmt.Fprint(w, "event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"model\":\"gpt-5.4-resp\",\"usage\":{\"input_tokens\":12,\"output_tokens\":6,\"total_tokens\":18}}}\n\n")
+		fmt.Fprint(w, "event: response.completed\ndata: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp-1\",\"object\":\"response\",\"model\":\"gpt-5.4-resp\",\"usage\":{\"input_tokens\":12,\"output_tokens\":6,\"total_tokens\":18,\"input_tokens_details\":{\"cached_tokens\":4}}}}\n\n")
 	})
 	mux.HandleFunc("/v1/messages", func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("x-api-key") != "sk-ant-test" {
@@ -48,10 +100,11 @@ func TestStreamThreeProtocols(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		fmt.Fprint(w, "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"model\":\"claude-opus-4-6\",\"usage\":{\"input_tokens\":11,\"output_tokens\":1}}}\n\n")
+		fmt.Fprint(w, "event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"id\":\"msg-1\",\"type\":\"message\",\"model\":\"claude-opus-4-6\",\"usage\":{\"input_tokens\":11,\"output_tokens\":1}}}\n\n")
 		fmt.Fprint(w, "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"hmm\"}}\n\n")
 		fmt.Fprint(w, "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"AntOK\"}}\n\n")
-		fmt.Fprint(w, "event: message_delta\ndata: {\"type\":\"message_delta\",\"usage\":{\"output_tokens\":7}}\n\n")
+		fmt.Fprint(w, "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\"},\"usage\":{\"output_tokens\":7,\"cache_read_input_tokens\":2,\"cache_creation_input_tokens\":4}}\n\n")
+		fmt.Fprint(w, "event: message_stop\ndata: {}\n\n")
 	})
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
@@ -64,16 +117,25 @@ func TestStreamThreeProtocols(t *testing.T) {
 	if err != nil || r1.Text != "Hello world" || r1.ThinkingText != "think " || r1.ReturnedModel != "gpt-5.4-2026" {
 		t.Fatalf("openai failed: %+v err=%v", r1, err)
 	}
+	if r1.ResponseID != "chat-1" || r1.ObjectType != "chat.completion.chunk" || r1.FinishReason != "stop" || !r1.SawDone || r1.StreamedEvents != 4 || r1.Usage.CachedTokens != 3 {
+		t.Fatalf("openai telemetry/usage: %+v", r1)
+	}
 
 	// OpenAI Responses
 	r2, err := c.StreamChat(ctx, ChannelConfig{Proto: ProtoResponses, BaseURL: srv.URL, APIKey: "sk-oai"}, ChatRequest{Model: "gpt-5.4", Prompt: "hi", Effort: "high", Stream: true}, nil)
 	if err != nil || r2.Text != "RespOK" || r2.ThinkingText != "plan" || r2.ReturnedModel != "gpt-5.4-resp" {
 		t.Fatalf("responses failed: %+v err=%v", r2, err)
 	}
+	if r2.ResponseID != "resp-1" || r2.ObjectType != "response" || r2.FinishReason != "completed" || !r2.SawDone || r2.Usage.CachedTokens != 4 {
+		t.Fatalf("responses telemetry/usage: %+v", r2)
+	}
 
 	// Anthropic Messages
 	r3, err := c.StreamChat(ctx, ChannelConfig{Proto: ProtoAnthropic, BaseURL: srv.URL, APIKey: "sk-ant-test", AuthMode: "x-api-key"}, ChatRequest{Model: "claude-opus-4-6", Prompt: "hi", Effort: "low", Stream: true}, nil)
 	if err != nil || r3.Text != "AntOK" || r3.ThinkingText != "hmm" || r3.ReturnedModel != "claude-opus-4-6" {
 		t.Fatalf("anthropic failed: %+v err=%v", r3, err)
+	}
+	if r3.ResponseID != "msg-1" || r3.ObjectType != "message" || r3.FinishReason != "end_turn" || !r3.SawDone || r3.Usage.InputTokens != 17 || r3.Usage.CachedTokens != 2 || r3.Usage.CacheWriteTokens != 4 {
+		t.Fatalf("anthropic telemetry/usage: %+v", r3)
 	}
 }

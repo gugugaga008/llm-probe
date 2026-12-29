@@ -1,9 +1,11 @@
 import React, { useState } from 'react';
-import type { AuditRecord, Effort, ThemeMode } from '../types';
+import type { AuditRecord, AuditStage, DrawingProgress, Effort, HealthCheckItem, ThemeMode } from '../types';
 import { EFFORT_LABELS, PROTO_INFO } from '../types';
+import { checkName, checkStatus, healthSummary, mergeChecks, verdictLabels } from '../utils/audit';
 import { formatTimeShort, getAuthPct, tierBarCol, tierTextCls, tpsTier, ttftTier } from '../utils/smartPaste';
 import { BrandIcon, FingerprintMosaicCanvas, PixelBrandCanvas, inferModelBrand, normalizeSvgForDisplay } from '../components/Icons';
 import { DrawingWaitStage } from '../components/DrawingWaitStage';
+import { AuditProgress } from '../components/AuditProgress';
 import { LightboxModal } from '../components/LightboxModal';
 
 interface ReportViewProps {
@@ -11,17 +13,65 @@ interface ReportViewProps {
   theme: ThemeMode;
   pending2d?: boolean;
   pending3d?: boolean;
+  stage?: AuditStage;
+  liveHealthChecks?: HealthCheckItem[];
+  pelicanProgress?: DrawingProgress;
+  timeoutSec?: number;
+  retrying?: { d2?: boolean; d3?: boolean };
   onBack: () => void;
   onRetest: (chId: string, model: string) => void;
   onRetryPelican?: (recordId: string, kind: '2d' | '3d', effort?: Effort, reroll?: boolean) => void;
   notify: (msg: string, type?: 'ok' | 'warn' | 'info') => void;
 }
 
+function HealthRow({ item }: { item: HealthCheckItem }) {
+  const [open, setOpen] = useState(false);
+  const [showRaw, setShowRaw] = useState(false);
+  return (
+    <div className="health-item">
+      <button
+        type="button"
+        className="cand-row health-row"
+        aria-expanded={open}
+        onClick={() => {
+          setOpen(!open);
+          setShowRaw(false);
+        }}
+      >
+        <strong>{checkName(item)}</strong>
+        <span className="health-summary" title={item.summary}>{item.summary}</span>
+        <span className={`status-dual ${item.status}`}>
+          <span className="s-dot" />{checkStatus[item.status]}
+        </span>
+        <span className="cand-idx" aria-hidden="true">{open ? '▴' : '▾'}</span>
+      </button>
+      {open && (
+        <div className="health-detail">
+          <div>{item.detail || item.summary}</div>
+          {item.raw && (
+            <>
+              <button className="btn-quiet" aria-expanded={showRaw} onClick={() => setShowRaw(!showRaw)}>
+                {showRaw ? '收起技术记录' : '查看技术记录'}
+              </button>
+              {showRaw && <pre className="mono audit-output">{item.raw}</pre>}
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function ReportView({
   record,
   theme,
-  pending2d = false,
-  pending3d = false,
+  pending2d: waiting2d,
+  pending3d: waiting3d,
+  retrying,
+  stage,
+  liveHealthChecks,
+  pelicanProgress,
+  timeoutSec,
   onBack,
   onRetest,
   onRetryPelican,
@@ -32,6 +82,16 @@ export function ReportView({
   const [lb, setLb] = useState<{ kind: '2d' | '3d'; mode: 'single' | 'code' } | null>(null);
   const [animKey, setAnimKey] = useState(0);
   const [view2dMode, setView2dMode] = useState<'preview' | 'code'>('preview');
+
+  const pending2d = waiting2d || retrying?.d2;
+  const pending3d = waiting3d || retrying?.d3;
+  const checks = mergeChecks(record.healthChecks ?? [], liveHealthChecks);
+  const summary = healthSummary(checks);
+  const tokenCounts = [
+    record.totalInputTokens != null && `输入 ${record.totalInputTokens.toLocaleString()}`,
+    record.totalOutputTokens != null && `输出 ${record.totalOutputTokens.toLocaleString()}`,
+    record.totalCachedTokens != null && `缓存 ${record.totalCachedTokens.toLocaleString()}`,
+  ].filter(Boolean).join(' · ');
 
   const isSpoof = record.fpStatus === 'bad';
   const authPct = getAuthPct(record);
@@ -140,14 +200,18 @@ export function ReportView({
           </div>
         </div>
         <div className="rm-cell">
-          <div className="rm-lbl">综合裁决</div>
+          <div className="rm-lbl">检测结论</div>
           <div className="rm-val" style={{ fontSize: '1.25rem', marginTop: 10 }}>
             <span className={`status-dual ${record.fpStatus}`}>
               <span className="s-dot" />
-              {record.fpVerdict || '已完成'}
+              {verdictLabels[record.fpStatus]}
             </span>
           </div>
-          <div className="rm-sub mono">实返: {record.returnedModel || record.declaredModel}</div>
+          {checks.length ? (
+            <div className="rm-sub">基础体检 {summary}</div>
+          ) : (
+            <div className="rm-sub mono">实返: {record.returnedModel || record.declaredModel}</div>
+          )}
         </div>
       </div>
 
@@ -217,11 +281,11 @@ export function ReportView({
                 <span>排名第一的库内候选</span>
                 {isSpoof ? (
                   <span className="status-dual bad" style={{ fontSize: '0.74rem' }}>
-                    <span className="s-dot" />与宣称 {record.declaredModel} 不符
+                    <span className="s-dot" />模型不匹配
                   </span>
                 ) : record.fpStatus === 'ok' ? (
                   <span className="status-dual ok" style={{ fontSize: '0.74rem' }}>
-                    <span className="s-dot" />与宣称模型一致
+                    <span className="s-dot" />与宣称一致
                   </span>
                 ) : null}
               </div>
@@ -294,6 +358,21 @@ export function ReportView({
         </div>
       )}
 
+      {checks.length > 0 && (
+        <section className="sec-block">
+          <div className="sec-bar">
+            <div className="sec-title">02 · 基础能力体检</div>
+          </div>
+          <div className="cand-board">
+            <div className="cand-more-row health-head">
+              <span>{summary}</span>
+              {tokenCounts && <span className="mono">{tokenCounts} Token</span>}
+            </div>
+            {checks.map((item) => <HealthRow key={item.key} item={item} />)}
+          </div>
+        </section>
+      )}
+
       {/* Single-Station 2D & 3D Pelican Visuals */}
       {(pending2d ||
         pending3d ||
@@ -320,7 +399,7 @@ export function ReportView({
           <div className="sec-block" style={{ marginTop: 38 }}>
             <div className="sec-bar">
               <div className="sec-title" style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                <span>{record.drawPromptMode === 'random' ? '02 · 随机动态绘图实测' : '02 · 鹈鹕骑车实测画面'}</span>
+                <span>{checks.length ? '03' : '02'} · {record.drawPromptMode === 'pelican' ? '鹈鹕骑车实测画面' : '随机动态绘图实测'}</span>
                 {record.drawPromptTitle && (
                   <span className="tag-m" style={{ fontWeight: 500, fontSize: '0.76rem' }}>
                     {record.drawPromptMode === 'random' ? '🎲 ' : ''}
@@ -340,10 +419,11 @@ export function ReportView({
                   </button>
                 )}
                 <span style={{ fontSize: '0.77rem', color: 'var(--ink-3)' }}>
-                  {pending2d || pending3d ? '测速与指纹已就绪，正在后台异步绘图…' : '点击画面可全屏放大、看源码或下载'}
+                  {pending2d || pending3d ? '正在后台绘图…' : '点击画面可全屏放大、看源码或下载'}
                 </span>
               </div>
             </div>
+            {stage && <AuditProgress stage={stage} checksLabel={checks.length ? '指纹与基础体检' : '指纹核验'} />}
             <div
               className="pelican-duo"
               style={isSingle ? { gridTemplateColumns: 'minmax(0, 680px)' } : undefined}
@@ -356,7 +436,14 @@ export function ReportView({
                     onClick={() => record.pelican2dSvg && !pending2d && view2dMode === 'preview' && setLb({ kind: '2d', mode: 'single' })}
                   >
                     {pending2d ? (
-                      <DrawingWaitStage kind="2d" title={record.drawPromptTitle} />
+                      <DrawingWaitStage
+                        key={retrying?.d2 ? 'retry' : 'initial'}
+                        kind="2d"
+                        title={record.drawPromptTitle}
+                        progress={retrying?.d2 ? null : pelicanProgress?.['2d']}
+                        timeoutSec={timeoutSec}
+                        onRetryLow={onRetryPelican && !retrying?.d2 ? () => onRetryPelican(record.id, '2d', 'low') : undefined}
+                      />
                     ) : record.pelican2dSvg ? (
                       view2dMode === 'code' ? (
                         <pre
@@ -451,7 +538,14 @@ export function ReportView({
                 <div className="exhibit">
                   <div className="mat">
                     {pending3d ? (
-                      <DrawingWaitStage kind="3d" title={record.drawPromptTitle} />
+                      <DrawingWaitStage
+                        key={retrying?.d3 ? 'retry' : 'initial'}
+                        kind="3d"
+                        title={record.drawPromptTitle}
+                        progress={retrying?.d3 ? null : pelicanProgress?.['3d']}
+                        timeoutSec={timeoutSec}
+                        onRetryLow={onRetryPelican && !retrying?.d3 ? () => onRetryPelican(record.id, '3d', 'low') : undefined}
+                      />
                     ) : record.pelican3dHtml ? (
                       <iframe
                         title="pelican-3d-preview"

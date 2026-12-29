@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import type { AuditRecord, Channel } from '../types';
 import { PROTO_INFO } from '../types';
+import { healthSummary, verdictLabels } from '../utils/audit';
 import { getAuthPct, tierBarCol, tierTextCls, tpsTier, ttftTier } from '../utils/smartPaste';
 import { BrandIcon, FingerprintMosaicCanvas, normalizeSvgForDisplay } from '../components/Icons';
 import { LightboxModal } from '../components/LightboxModal';
@@ -10,6 +11,16 @@ interface CompareViewProps {
   records: AuditRecord[];
   onOpenReport: (r: AuditRecord) => void;
   onBatchRetest: (chIds: string[]) => void;
+}
+
+function cacheSummary(record: AuditRecord) {
+  const cache = record.healthChecks?.find((item) => item.key === 'cache');
+  const { cacheHitPct, cacheSpeedupPct } = record;
+  if (cache?.status === 'skipped') return '未检测';
+  if (cacheHitPct == null || cacheHitPct < 0) return cache ? '未返回缓存数据' : '未检测';
+  if (cacheHitPct === 0) return '未命中 (0%)';
+  const hit = `命中 ${cacheHitPct}%`;
+  return cacheSpeedupPct != null && cacheSpeedupPct > 0 ? `${hit} · 快 ${cacheSpeedupPct}%` : hit;
 }
 
 export function CompareView({ channels, records, onOpenReport, onBatchRetest }: CompareViewProps) {
@@ -40,7 +51,7 @@ export function CompareView({ channels, records, onOpenReport, onBatchRetest }: 
         <div>
           <div style={{ fontSize: '1.05rem', fontWeight: 700 }}>多中转站横向对比</div>
           <div style={{ fontSize: '0.8rem', color: 'var(--ink-3)', marginTop: 2 }}>
-            独立对比页 · 仅在此将不同中转站的最近实测结果同台 PK
+            对比各中转站最近一次的检测结果
           </div>
         </div>
         <button
@@ -67,14 +78,14 @@ export function CompareView({ channels, records, onOpenReport, onBatchRetest }: 
 
       {rows.length === 0 ? (
         <div className="empty-state" style={{ marginTop: 24 }}>
-          选中的中转站暂无检测记录。请先回到「首页」完成至少 1 次检测后，即可在此横向 PK。
+          选中的中转站暂无检测记录。请先回到「首页」完成至少 1 次检测。
         </div>
       ) : (
         <>
           <div className="sec-block" style={{ marginTop: 22 }}>
             <div className="sec-bar">
               <div className="sec-title">
-                <span>速度色阶与指纹保真对比</span>
+                <span>速度、模型指纹与基础能力对比</span>
               </div>
               <div style={{ fontSize: '0.75rem', color: 'var(--ink-3)' }}>点击任意行可进入该站的独立完整报告</div>
             </div>
@@ -86,8 +97,10 @@ export function CompareView({ channels, records, onOpenReport, onBatchRetest }: 
                     <th>首字与三段耗时瀑布</th>
                     <th>吐字速度与流式节拍</th>
                     <th>模型指纹置信度</th>
-                    <th>鹈鹕耗时</th>
-                    <th>结论</th>
+                    <th>基础能力体检</th>
+                    <th>重复内容加速</th>
+                    <th>绘图耗时</th>
+                    <th>检测结论</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -170,13 +183,15 @@ export function CompareView({ channels, records, onOpenReport, onBatchRetest }: 
                             </span>
                           </div>
                         </td>
+                        <td className="nowrap cand-fam">{healthSummary(r.healthChecks)}</td>
+                        <td className="nowrap cand-fam">{cacheSummary(r)}</td>
                         <td className="mono nowrap" style={{ fontSize: '0.8rem', color: 'var(--ink-2)' }}>
                           2D {r.pelican2dTime.toFixed(1)}s · 3D {r.pelican3dTime.toFixed(1)}s
                         </td>
                         <td>
                           <span className={`status-dual ${r.fpStatus}`}>
                             <span className="s-dot" />
-                            {r.fpVerdict}
+                            {verdictLabels[r.fpStatus]}
                           </span>
                         </td>
                       </tr>
@@ -190,7 +205,7 @@ export function CompareView({ channels, records, onOpenReport, onBatchRetest }: 
           <div className="sec-block" style={{ marginTop: 36 }}>
             <div className="sec-bar">
               <div className="sec-title">
-                <span>鹈鹕画面并排 PK（支持卷帘 A/B 对比）</span>
+                <span>绘图效果对比（支持卷帘对比）</span>
               </div>
               <div className="seg">
                 <button className={`seg-b ${galMode === '2d' ? 'active' : ''}`} onClick={() => setGalMode('2d')}>

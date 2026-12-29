@@ -42,6 +42,30 @@ export interface FingerprintCandidate {
   pct: number;
 }
 
+export type AuditStage = 'started' | 'speed' | 'checks' | 'drawing';
+
+export interface HealthCheckItem {
+  key: 'protocol' | 'params' | 'hierarchy' | 'cache' | 'tools' | string;
+  name: string;
+  status: 'ok' | 'warn' | 'bad' | 'skipped';
+  summary: string;
+  detail: string;
+  raw: string;
+  latencyMs?: number;
+}
+
+export interface PelicanProgress {
+  kind: '2d' | '3d';
+  httpStatus: number;
+  textChars: number;
+  thinkChars: number;
+  elapsedSec: number;
+  idleSec: number;
+  preview: string;
+}
+
+export type DrawingProgress = Partial<Record<PelicanProgress['kind'], PelicanProgress>>;
+
 export interface AuditRecord {
   id: string;
   channelId: string;
@@ -73,8 +97,14 @@ export interface AuditRecord {
   fpVerdict: string;
   samples: FingerprintSample[];
   candidates: FingerprintCandidate[];
+  healthChecks?: HealthCheckItem[];
+  totalInputTokens?: number;
+  totalOutputTokens?: number;
+  totalCachedTokens?: number;
+  cacheHitPct?: number;
+  cacheSpeedupPct?: number;
   pelicanMode?: PelicanMode;
-  drawPromptMode?: DrawPromptMode;
+  drawPromptMode?: DrawPromptMode | '' | null;
   drawPromptTitle?: string;
   pelican2dSvg: string;
   pelican2dTime: number;
@@ -84,6 +114,17 @@ export interface AuditRecord {
   pelican3dTime: number;
   pelican3dError?: string;
   createdAt: string;
+}
+
+export interface AuditEventPayloads {
+  stage: { stage: AuditStage; message?: string };
+  health_item: HealthCheckItem;
+  pelican_progress: PelicanProgress;
+  pelican: { kind?: PelicanProgress['kind']; state?: string; time?: number; ok?: boolean; error?: string };
+  core_ready: { record: AuditRecord; pendingPelican?: PelicanProgress['kind'][] | null };
+  pelican_update: { record?: AuditRecord; kind: PelicanProgress['kind']; state?: string; ok?: boolean; error?: string };
+  completed: AuditRecord;
+  error: { error?: string };
 }
 
 export interface ProtocolProbeResult {
@@ -159,6 +200,8 @@ export interface AuditOptions {
   fpRounds: number;
   fpForceLow: boolean;
   tokenizer: boolean;
+  checkHealth: boolean;
+  checkTools: boolean;
   pelicanMode: PelicanMode;
   drawPromptMode: DrawPromptMode;
   drawPromptTitle?: string;

@@ -2,10 +2,15 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"modellens/internal/logger"
 	"modellens/internal/probe"
@@ -15,6 +20,10 @@ import (
 )
 
 func newTestServer(t *testing.T) http.Handler {
+	return newTestBackend(t).Handler()
+}
+
+func newTestBackend(t *testing.T) *Server {
 	t.Helper()
 	dir := t.TempDir()
 	st, err := store.Open(dir)
@@ -33,8 +42,101 @@ func newTestServer(t *testing.T) http.Handler {
 	client.Logger = lg
 	fpMgr := probe.NewFingerprintManager(dir)
 	rn := runner.New(st, client, fpMgr, lg)
-	srv := NewServer(st, client, fpMgr, rn, lg, dir, nil)
-	return srv.Handler()
+	return NewServer(st, client, fpMgr, rn, lg, dir, nil)
+}
+
+func TestRetrySupersedesActiveDrawing(t *testing.T) {
+	backend := newTestBackend(t)
+	deadline, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	var calls atomic.Int32
+	originalCancelled := make(chan struct{})
+	upstream := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
+			t.Error(err)
+			return
+		}
+		writer.Header().Set("Content-Type", "text/event-stream")
+		call := calls.Add(1)
+		text := "speed"
+		if call == 2 {
+			text = "original"
+		} else if call == 3 {
+			text = `<svg><circle r="8"/></svg>`
+		}
+		fmt.Fprintf(writer, `data: {"choices":[{"delta":{"content":%q}}],"usage":{"prompt_tokens":5,"completion_tokens":2,"prompt_tokens_details":{"cached_tokens":1}}}`+"\n\n", text)
+		writer.(http.Flusher).Flush()
+		if call == 2 {
+			time.Sleep(100 * time.Millisecond)
+			select {
+			case <-request.Context().Done():
+				close(originalCancelled)
+			case <-deadline.Done():
+			}
+			return
+		}
+		fmt.Fprint(writer, "data: [DONE]\n\n")
+	}))
+	defer upstream.Close()
+	channel, err := backend.store.CreateChannel(store.Channel{Name: "test", Proto: provider.ProtoOpenAI, BaseURL: upstream.URL, Models: []string{"test"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	health := false
+	runID, err := backend.runner.Start(runner.AuditRequest{ChannelID: channel.ID, CheckHealth: &health, PelicanMode: "2d"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer backend.runner.Cancel(runID)
+	events, backlog, _, _ := backend.runner.Subscribe(runID)
+	defer backend.runner.Unsubscribe(runID, events)
+	var recordID string
+	var retried bool
+	updates := 0
+	for {
+		var event runner.Event
+		if len(backlog) > 0 {
+			event, backlog = backlog[0], backlog[1:]
+		} else {
+			select {
+			case <-deadline.Done():
+				t.Fatal("no completion after retry")
+			case event = <-events:
+			}
+		}
+		switch event.Type {
+		case "health_item", "error", "cancelled", "":
+			t.Fatalf("unexpected event: %+v", event)
+		case "core_ready":
+			recordID = event.Payload.(map[string]any)["record"].(store.Record).ID
+		case "pelican_progress":
+			if retried || event.Payload.(probe.PelicanProgress).Preview != "original" {
+				continue
+			}
+			retried = true
+			request := httptest.NewRequestWithContext(deadline, http.MethodPost, "/api/records/"+recordID+"/retry-pelican", strings.NewReader(`{"kind":"2d"}`))
+			response := httptest.NewRecorder()
+			backend.Handler().ServeHTTP(response, request)
+			var saved store.Record
+			if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &saved) != nil || saved.Pelican2DSVG == "" || saved.TotalInputTokens != 15 || saved.TotalOutputTokens != 6 || saved.TotalCachedTokens != 3 {
+				t.Fatalf("retry status=%d record=%s", response.Code, response.Body.String())
+			}
+		case "pelican_update":
+			updates++
+		case "completed":
+			select {
+			case <-originalCancelled:
+			case <-deadline.Done():
+				t.Fatal("original request not cancelled")
+			}
+			saved := event.Payload.(store.Record)
+			if !retried || updates != 1 || calls.Load() != 3 || len(saved.HealthChecks) != 0 || saved.Pelican2DSVG == "" || saved.Pelican2DError != "" || saved.TotalInputTokens != 15 || saved.TotalOutputTokens != 6 || saved.TotalCachedTokens != 3 {
+				t.Fatalf("updates=%d requests=%d record=%+v", updates, calls.Load(), saved)
+			}
+			return
+		}
+	}
 }
 
 func TestSettingsDrawTimeoutAPI(t *testing.T) {

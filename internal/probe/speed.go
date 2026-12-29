@@ -13,15 +13,16 @@ const speedPrompt = "请用清晰的中文简要解释 HTTP/2 多路复用相比
 
 // SpeedResult captures timing, throughput, cadence sparkline, and fake-stream verdict.
 type SpeedResult struct {
-	TTFTText      float64  `json:"ttftText"`
-	TTFTThink     *float64 `json:"ttftThink"`
-	ThinkDur      float64  `json:"thinkDur"`
-	OutDur        float64  `json:"outDur"`
-	TotalSec      float64  `json:"totalSec"`
-	TPS           float64  `json:"tps"`
-	StreamSmooth  bool     `json:"streamSmooth"`
-	Cadence       []int    `json:"cadence"`
-	ReturnedModel string   `json:"returnedModel"`
+	LastCall      provider.CallResult `json:"-"`
+	TTFTText      float64             `json:"ttftText"`
+	TTFTThink     *float64            `json:"ttftThink"`
+	ThinkDur      float64             `json:"thinkDur"`
+	OutDur        float64             `json:"outDur"`
+	TotalSec      float64             `json:"totalSec"`
+	TPS           float64             `json:"tps"`
+	StreamSmooth  bool                `json:"streamSmooth"`
+	Cadence       []int               `json:"cadence"`
+	ReturnedModel string              `json:"returnedModel"`
 }
 
 func round2(v float64) float64 {
@@ -129,6 +130,7 @@ func RunSpeed(ctx context.Context, client *provider.Client, cfg provider.Channel
 	var thinkRounds int
 	var lastCadence []int
 	var lastModel string
+	var lastCall provider.CallResult
 	smoothAll := true
 
 	for r := 1; r <= rounds; r++ {
@@ -143,8 +145,9 @@ func RunSpeed(ctx context.Context, client *provider.Client, cfg provider.Channel
 				onProgress(r, rounds, ev)
 			}
 		})
+		lastCall = res
 		if err != nil {
-			return SpeedResult{}, err
+			return SpeedResult{LastCall: res}, err
 		}
 		if res.ReturnedModel != "" && lastModel == "" {
 			lastModel = res.ReturnedModel
@@ -196,6 +199,7 @@ func RunSpeed(ctx context.Context, client *provider.Client, cfg provider.Channel
 
 	n := float64(rounds)
 	out := SpeedResult{
+		LastCall:      lastCall,
 		TTFTText:      round2(sumTTFT / n),
 		ThinkDur:      round2(sumThinkDur / n),
 		OutDur:        round2(sumOutDur / n),

@@ -3,198 +3,167 @@ package provider
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"io"
 	"strings"
-	"time"
 )
 
-func (c *Client) callAnthropic(ctx context.Context, cfg ChannelConfig, req ChatRequest, onEvent func(StreamEvent)) (CallResult, error) {
-	endpoint := ResolveChatEndpoint(cfg.BaseURL, ProtoAnthropic, cfg.ChatPath)
+func (client *Client) callAnthropic(ctx context.Context, cfg ChannelConfig, req ChatRequest, onEvent func(StreamEvent)) (CallResult, error) {
 	maxTokens := req.MaxTokens
 	if maxTokens <= 0 {
 		maxTokens = 2048
 	}
-
-	payload := map[string]any{
-		"model":      req.Model,
-		"max_tokens": maxTokens,
-		"stream":     req.Stream,
-		"messages": []map[string]any{
-			{"role": "user", "content": req.Prompt},
-		},
-	}
+	payload := map[string]any{"model": req.Model, "stream": req.Stream, "max_tokens": maxTokens}
+	messages := []map[string]any{{"role": "user", "content": req.Prompt}}
 	if strings.TrimSpace(req.System) != "" {
 		payload["system"] = req.System
+		if req.CacheControl {
+			payload["system"] = []map[string]any{{"type": "text", "text": req.System, "cache_control": map[string]string{"type": "ephemeral"}}}
+		}
+	}
+	if len(req.Stop) > 0 {
+		payload["stop_sequences"] = req.Stop
 	}
 	if req.Temperature != nil && (req.Effort == "" || req.Effort == "default" || req.Effort == "off") {
 		payload["temperature"] = *req.Temperature
 	}
-
+	var budget, extra int
 	switch req.Effort {
 	case "off":
-		payload["thinking"] = map[string]any{"type": "disabled"}
+		payload["thinking"] = map[string]string{"type": "disabled"}
 	case "low":
-		budget := 1024
-		if maxTokens <= budget {
-			maxTokens = budget + 1024
-			payload["max_tokens"] = maxTokens
-		}
-		payload["thinking"] = map[string]any{"type": "enabled", "budget_tokens": budget}
+		budget, extra = 1024, 1024
 	case "medium":
-		budget := 4096
-		if maxTokens <= budget {
-			maxTokens = budget + 2048
-			payload["max_tokens"] = maxTokens
-		}
-		payload["thinking"] = map[string]any{"type": "enabled", "budget_tokens": budget}
+		budget, extra = 4096, 2048
 	case "high":
-		budget := 12000
-		if maxTokens <= budget {
-			maxTokens = budget + 4096
-			payload["max_tokens"] = maxTokens
-		}
-		payload["thinking"] = map[string]any{"type": "enabled", "budget_tokens": budget}
+		budget, extra = 12000, 4096
 	case "xhigh":
-		budget := 24000
+		budget, extra = 24000, 4096
+	}
+	if budget > 0 {
 		if maxTokens <= budget {
-			maxTokens = budget + 4096
-			payload["max_tokens"] = maxTokens
+			payload["max_tokens"] = budget + extra
 		}
 		payload["thinking"] = map[string]any{"type": "enabled", "budget_tokens": budget}
 	}
-
-	httpReq, err := c.newRequest(ctx, "POST", endpoint, payload, cfg)
-	if err != nil {
-		return CallResult{}, err
-	}
-
-	started := time.Now()
-	resp, err := c.HTTP.Do(httpReq)
-	if err != nil {
-		return CallResult{}, err
-	}
-	defer resp.Body.Close()
-
-	res := CallResult{StartedAt: started, StatusCode: resp.StatusCode}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return res, errors.New(readErrorBody(resp))
-	}
-
-	ct := strings.ToLower(resp.Header.Get("Content-Type"))
-	if !req.Stream || strings.Contains(ct, "application/json") {
-		raw, err := io.ReadAll(resp.Body)
-		if err != nil {
-			return res, err
+	if turn := req.turn; turn != nil {
+		if turn.JSONSchema != nil {
+			payload["output_config"] = map[string]any{"format": map[string]any{"type": "json_schema", "schema": turn.JSONSchema}}
 		}
-		var parsed struct {
-			Model   string `json:"model"`
-			Content []struct {
-				Type     string `json:"type"`
-				Text     string `json:"text"`
-				Thinking string `json:"thinking"`
-			} `json:"content"`
-			Usage struct {
-				InputTokens  int `json:"input_tokens"`
-				OutputTokens int `json:"output_tokens"`
-			} `json:"usage"`
-		}
-		if err := json.Unmarshal(raw, &parsed); err != nil {
-			return res, err
-		}
-		var textBuf, thinkBuf strings.Builder
-		for _, block := range parsed.Content {
-			switch block.Type {
-			case "thinking":
-				thinkBuf.WriteString(block.Thinking)
-			case "text":
-				textBuf.WriteString(block.Text)
+		if tool := turn.Tool; tool != nil {
+			payload["tools"] = []map[string]any{{"name": tool.Name, "description": tool.Description, "input_schema": tool.Parameters}}
+			if len(turn.Results) == 0 {
+				payload["tool_choice"] = map[string]string{"type": "tool", "name": tool.Name}
 			}
 		}
-		now := time.Now()
-		recordDelta(&res, StreamEvent{
-			At:            now,
-			ReturnedModel: parsed.Model,
-			ThinkingDelta: thinkBuf.String(),
-			TextDelta:     textBuf.String(),
-			Usage: &Usage{
-				InputTokens:  parsed.Usage.InputTokens,
-				OutputTokens: parsed.Usage.OutputTokens,
-				TotalTokens:  parsed.Usage.InputTokens + parsed.Usage.OutputTokens,
-			},
-			Done: true,
-		}, onEvent)
-		res.CompletedAt = now
-		res.Duration = now.Sub(started)
-		return res, nil
+		for _, result := range turn.Results {
+			call := result.Call
+			use := []map[string]any{{"type": "tool_use", "id": call.ID, "name": call.Name, "input": json.RawMessage(call.Arguments)}}
+			reply := []map[string]any{{"type": "tool_result", "tool_use_id": call.ID, "content": result.Output}}
+			messages = append(messages, map[string]any{"role": "assistant", "content": use}, map[string]any{"role": "user", "content": reply})
+		}
 	}
+	payload["messages"] = messages
+	return client.sendChat(ctx, cfg, req, payload, parseAnthropic, onEvent)
+}
 
-	err = scanSSE(resp.Body, func(eventName, data string) bool {
-		var obj struct {
-			Type    string `json:"type"`
-			Message *struct {
-				Model string `json:"model"`
-				Usage *struct {
-					InputTokens  int `json:"input_tokens"`
-					OutputTokens int `json:"output_tokens"`
-				} `json:"usage"`
-			} `json:"message"`
-			Delta *struct {
-				Type     string `json:"type"`
-				Text     string `json:"text"`
-				Thinking string `json:"thinking"`
-			} `json:"delta"`
-			Usage *struct {
-				InputTokens  int `json:"input_tokens"`
-				OutputTokens int `json:"output_tokens"`
-			} `json:"usage"`
-		}
-		if json.Unmarshal([]byte(data), &obj) != nil {
-			return true
-		}
-		evType := obj.Type
-		if evType == "" {
-			evType = eventName
-		}
+type anthropicUsage struct {
+	Input  *int `json:"input_tokens"`
+	Output *int `json:"output_tokens"`
+	Read   *int `json:"cache_read_input_tokens"`
+	Write  *int `json:"cache_creation_input_tokens"`
+}
 
-		ev := StreamEvent{At: time.Now()}
-		switch evType {
+func (usage anthropicUsage) normalized(res *CallResult) *Usage {
+	counts := res.Usage
+	uncached := counts.InputTokens - counts.CachedTokens - counts.CacheWriteTokens
+	if usage.Input != nil {
+		uncached = *usage.Input
+	}
+	if usage.Output != nil {
+		counts.OutputTokens = *usage.Output
+	}
+	if usage.Read != nil {
+		counts.CachedTokens = res.cached(usage.Read)
+	}
+	if usage.Write != nil {
+		counts.CacheWriteTokens = *usage.Write
+	}
+	counts.InputTokens = uncached + counts.CachedTokens + counts.CacheWriteTokens
+	counts.TotalTokens = counts.InputTokens + counts.OutputTokens
+	return &counts
+}
+
+type anthropicBody struct {
+	ID, Type, Model string
+	Error           *json.RawMessage
+	StopReason      string `json:"stop_reason"`
+	Usage           *anthropicUsage
+	Content         []struct {
+		Type, Text, Thinking, ID, Name string
+		Input                          json.RawMessage
+	}
+}
+
+func parseAnthropic(res *CallResult, event string, data []byte, streaming bool) (StreamEvent, error) {
+	var ev StreamEvent
+	var body anthropicBody
+	if streaming {
+		var frame struct {
+			Type    string
+			Error   *json.RawMessage
+			Message anthropicBody
+			Delta   struct {
+				Type, Text, Thinking string
+				StopReason           string `json:"stop_reason"`
+			}
+			Usage *anthropicUsage
+		}
+		if err := json.Unmarshal(data, &frame); err != nil {
+			return ev, err
+		}
+		if event == "error" || frame.Type == "error" || frame.Error != nil {
+			return ev, providerError("error", data)
+		}
+		if frame.Type != "" {
+			event = frame.Type
+		}
+		switch event {
 		case "message_start":
-			if obj.Message != nil {
-				ev.ReturnedModel = obj.Message.Model
-				if obj.Message.Usage != nil {
-					ev.Usage = &Usage{
-						InputTokens:  obj.Message.Usage.InputTokens,
-						OutputTokens: obj.Message.Usage.OutputTokens,
-					}
-				}
-			}
+			body = frame.Message
 		case "content_block_delta":
-			if obj.Delta != nil {
-				if obj.Delta.Type == "thinking_delta" {
-					ev.ThinkingDelta = obj.Delta.Thinking
-				} else if obj.Delta.Type == "text_delta" {
-					ev.TextDelta = obj.Delta.Text
-				}
+			if frame.Delta.Type == "thinking_delta" {
+				ev.ThinkingDelta = frame.Delta.Thinking
+			}
+			if frame.Delta.Type == "text_delta" {
+				ev.TextDelta = frame.Delta.Text
 			}
 		case "message_delta":
-			if obj.Usage != nil {
-				ev.Usage = &Usage{
-					InputTokens:  obj.Usage.InputTokens,
-					OutputTokens: obj.Usage.OutputTokens,
-				}
-			}
+			body.Usage = frame.Usage
+			body.StopReason = frame.Delta.StopReason
+		case "message_stop":
+			res.SawDone = true
+		case "":
+			res.InvalidFrame = true
 		}
-		if ev.ReturnedModel != "" || ev.ThinkingDelta != "" || ev.TextDelta != "" || ev.Usage != nil {
-			recordDelta(&res, ev, onEvent)
-		}
-		return true
-	})
-
-	res.CompletedAt = time.Now()
-	res.Duration = res.CompletedAt.Sub(started)
-	if onEvent != nil {
-		onEvent(StreamEvent{Done: true, At: res.CompletedAt})
+	} else if err := json.Unmarshal(data, &body); err != nil {
+		return ev, err
 	}
-	return res, err
+	res.frame(body.ID, body.Type, body.StopReason)
+	ev.ReturnedModel = body.Model
+	if body.Usage != nil {
+		ev.Usage = body.Usage.normalized(res)
+	}
+	if body.Type == "error" || body.Error != nil {
+		return ev, providerError("error", data)
+	}
+	for _, block := range body.Content {
+		switch block.Type {
+		case "text":
+			ev.TextDelta += block.Text
+		case "thinking":
+			ev.ThinkingDelta += block.Thinking
+		case "tool_use":
+			res.ToolCalls = append(res.ToolCalls, ToolCall{ID: block.ID, Name: block.Name, Arguments: string(block.Input)})
+		}
+	}
+	return ev, nil
 }

@@ -3,25 +3,16 @@ package provider
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"io"
 	"strings"
-	"time"
 )
 
-func (c *Client) callOpenAI(ctx context.Context, cfg ChannelConfig, req ChatRequest, onEvent func(StreamEvent)) (CallResult, error) {
-	endpoint := ResolveChatEndpoint(cfg.BaseURL, ProtoOpenAI, cfg.ChatPath)
-	messages := make([]map[string]any, 0, 2)
+func (client *Client) callOpenAI(ctx context.Context, cfg ChannelConfig, req ChatRequest, onEvent func(StreamEvent)) (CallResult, error) {
+	messages := []map[string]any{}
 	if strings.TrimSpace(req.System) != "" {
 		messages = append(messages, map[string]any{"role": "system", "content": req.System})
 	}
 	messages = append(messages, map[string]any{"role": "user", "content": req.Prompt})
-
-	payload := map[string]any{
-		"model":    req.Model,
-		"messages": messages,
-		"stream":   req.Stream,
-	}
+	payload := map[string]any{"model": req.Model, "stream": req.Stream}
 	if req.Stream {
 		payload["stream_options"] = map[string]any{"include_usage": true}
 	}
@@ -31,7 +22,9 @@ func (c *Client) callOpenAI(ctx context.Context, cfg ChannelConfig, req ChatRequ
 	if req.Temperature != nil {
 		payload["temperature"] = *req.Temperature
 	}
-
+	if len(req.Stop) > 0 {
+		payload["stop"] = req.Stop
+	}
 	switch req.Effort {
 	case "low", "medium", "high":
 		payload["reasoning_effort"] = req.Effort
@@ -40,124 +33,87 @@ func (c *Client) callOpenAI(ctx context.Context, cfg ChannelConfig, req ChatRequ
 	case "off":
 		payload["reasoning_effort"] = "minimal"
 	}
-
-	httpReq, err := c.newRequest(ctx, "POST", endpoint, payload, cfg)
-	if err != nil {
-		return CallResult{}, err
-	}
-
-	started := time.Now()
-	resp, err := c.HTTP.Do(httpReq)
-	if err != nil {
-		return CallResult{}, err
-	}
-	defer resp.Body.Close()
-
-	res := CallResult{StartedAt: started, StatusCode: resp.StatusCode}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return res, errors.New(readErrorBody(resp))
-	}
-
-	ct := strings.ToLower(resp.Header.Get("Content-Type"))
-	if !req.Stream || strings.Contains(ct, "application/json") {
-		raw, err := io.ReadAll(resp.Body)
-		if err != nil {
-			return res, err
+	if turn := req.turn; turn != nil {
+		if turn.JSONSchema != nil {
+			payload["response_format"] = map[string]any{"type": "json_schema", "json_schema": map[string]any{"name": "answer", "strict": true, "schema": turn.JSONSchema}}
 		}
-		var parsed struct {
-			Model   string `json:"model"`
-			Choices []struct {
-				Message struct {
-					Content          string `json:"content"`
-					ReasoningContent string `json:"reasoning_content"`
-					Reasoning        string `json:"reasoning"`
-				} `json:"message"`
-			} `json:"choices"`
-			Usage struct {
-				PromptTokens            int `json:"prompt_tokens"`
-				CompletionTokens        int `json:"completion_tokens"`
-				TotalTokens             int `json:"total_tokens"`
-				CompletionTokensDetails struct {
-					ReasoningTokens int `json:"reasoning_tokens"`
-				} `json:"completion_tokens_details"`
-			} `json:"usage"`
-		}
-		if err := json.Unmarshal(raw, &parsed); err != nil {
-			return res, err
-		}
-		now := time.Now()
-		ev := StreamEvent{At: now, ReturnedModel: parsed.Model, Done: true}
-		if len(parsed.Choices) > 0 {
-			ev.TextDelta = parsed.Choices[0].Message.Content
-			if parsed.Choices[0].Message.ReasoningContent != "" {
-				ev.ThinkingDelta = parsed.Choices[0].Message.ReasoningContent
-			} else {
-				ev.ThinkingDelta = parsed.Choices[0].Message.Reasoning
+		if tool := turn.Tool; tool != nil {
+			payload["tools"] = []map[string]any{{"type": "function", "function": map[string]any{"name": tool.Name, "description": tool.Description, "parameters": tool.Parameters, "strict": true}}}
+			if len(turn.Results) == 0 {
+				payload["tool_choice"] = map[string]any{"type": "function", "function": map[string]any{"name": tool.Name}}
 			}
 		}
-		ev.Usage = &Usage{
-			InputTokens:     parsed.Usage.PromptTokens,
-			OutputTokens:    parsed.Usage.CompletionTokens,
-			ReasoningTokens: parsed.Usage.CompletionTokensDetails.ReasoningTokens,
-			TotalTokens:     parsed.Usage.TotalTokens,
+		for _, result := range turn.Results {
+			call := result.Call
+			calls := []map[string]any{{"id": call.ID, "type": "function", "function": map[string]any{"name": call.Name, "arguments": call.Arguments}}}
+			messages = append(messages, map[string]any{"role": "assistant", "tool_calls": calls}, map[string]any{"role": "tool", "tool_call_id": call.ID, "content": result.Output})
 		}
-		recordDelta(&res, ev, onEvent)
-		res.CompletedAt = now
-		res.Duration = now.Sub(started)
-		return res, nil
 	}
+	payload["messages"] = messages
+	return client.sendChat(ctx, cfg, req, payload, parseOpenAI, onEvent)
+}
 
-	err = scanSSE(resp.Body, func(_, data string) bool {
-		if data == "[DONE]" {
-			return false
+type chatMessage struct {
+	Content          string
+	ReasoningContent string `json:"reasoning_content"`
+	Reasoning        string
+	ToolCalls        []struct {
+		ID       string
+		Type     string
+		Function struct{ Name, Arguments string }
+	} `json:"tool_calls"`
+}
+
+func parseOpenAI(res *CallResult, event string, data []byte, streaming bool) (StreamEvent, error) {
+	var chunk struct {
+		ID, Object, Model, Type string
+		Error                   *json.RawMessage
+		Choices                 []struct {
+			Message, Delta chatMessage
+			FinishReason   string `json:"finish_reason"`
 		}
-		var chunk struct {
-			Model   string `json:"model"`
-			Choices []struct {
-				Delta struct {
-					Content          string `json:"content"`
-					ReasoningContent string `json:"reasoning_content"`
-					Reasoning        string `json:"reasoning"`
-				} `json:"delta"`
-			} `json:"choices"`
-			Usage *struct {
-				PromptTokens            int `json:"prompt_tokens"`
-				CompletionTokens        int `json:"completion_tokens"`
-				TotalTokens             int `json:"total_tokens"`
-				CompletionTokensDetails struct {
-					ReasoningTokens int `json:"reasoning_tokens"`
-				} `json:"completion_tokens_details"`
-			} `json:"usage"`
+		Usage *struct {
+			Prompt        int `json:"prompt_tokens"`
+			Completion    int `json:"completion_tokens"`
+			Total         int `json:"total_tokens"`
+			PromptDetails struct {
+				Cached *int `json:"cached_tokens"`
+			} `json:"prompt_tokens_details"`
+			CompletionDetails struct {
+				Reasoning int `json:"reasoning_tokens"`
+			} `json:"completion_tokens_details"`
 		}
-		if json.Unmarshal([]byte(data), &chunk) != nil {
-			return true
+	}
+	if err := json.Unmarshal(data, &chunk); err != nil {
+		return StreamEvent{}, err
+	}
+	ev := StreamEvent{ReturnedModel: chunk.Model}
+	res.frame(chunk.ID, chunk.Object, "")
+	if len(chunk.Choices) > 0 {
+		choice := chunk.Choices[0]
+		res.frame("", "", choice.FinishReason)
+		message := choice.Message
+		if streaming {
+			message = choice.Delta
 		}
-		ev := StreamEvent{At: time.Now(), ReturnedModel: chunk.Model}
-		if len(chunk.Choices) > 0 {
-			d := chunk.Choices[0].Delta
-			ev.TextDelta = d.Content
-			if d.ReasoningContent != "" {
-				ev.ThinkingDelta = d.ReasoningContent
-			} else if d.Reasoning != "" {
-				ev.ThinkingDelta = d.Reasoning
+		ev.TextDelta = message.Content
+		ev.ThinkingDelta = message.ReasoningContent
+		if ev.ThinkingDelta == "" {
+			ev.ThinkingDelta = message.Reasoning
+		}
+		for _, tool := range message.ToolCalls {
+			if tool.Type == "function" {
+				res.ToolCalls = append(res.ToolCalls, ToolCall{ID: tool.ID, Name: tool.Function.Name, Arguments: tool.Function.Arguments})
 			}
 		}
-		if chunk.Usage != nil {
-			ev.Usage = &Usage{
-				InputTokens:     chunk.Usage.PromptTokens,
-				OutputTokens:    chunk.Usage.CompletionTokens,
-				ReasoningTokens: chunk.Usage.CompletionTokensDetails.ReasoningTokens,
-				TotalTokens:     chunk.Usage.TotalTokens,
-			}
-		}
-		recordDelta(&res, ev, onEvent)
-		return true
-	})
-
-	res.CompletedAt = time.Now()
-	res.Duration = res.CompletedAt.Sub(started)
-	if onEvent != nil {
-		onEvent(StreamEvent{Done: true, At: res.CompletedAt})
+	} else if chunk.Usage == nil {
+		res.InvalidFrame = true
 	}
-	return res, err
+	if usage := chunk.Usage; usage != nil {
+		ev.Usage = &Usage{InputTokens: usage.Prompt, OutputTokens: usage.Completion, ReasoningTokens: usage.CompletionDetails.Reasoning, TotalTokens: usage.Total, CachedTokens: res.cached(usage.PromptDetails.Cached)}
+	}
+	if event == "error" || chunk.Type == "error" || chunk.Error != nil || res.FinishReason == "error" {
+		return ev, providerError("error", data)
+	}
+	return ev, nil
 }

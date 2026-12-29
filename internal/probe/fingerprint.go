@@ -721,13 +721,13 @@ func RunFingerprint(
 	matched := isFamilyMatch(targetModel, top.Name, top.Family)
 	if matched || out.DeclaredPct >= 50 {
 		out.Status = "ok"
-		out.Verdict = "真身一致"
+		out.Verdict = "与宣称一致"
 		if out.DeclaredPct == 0 {
 			out.DeclaredPct = top.Pct
 		}
 	} else {
 		out.Status = "bad"
-		out.Verdict = "疑似路由替换"
+		out.Verdict = "模型不匹配"
 	}
 	lg.Info("fingerprint", fmt.Sprintf("指纹判定完成: %s · top=%s %.1f%% (期望 %s %.1f%%)", out.Verdict, top.Name, top.Pct, targetModel, out.DeclaredPct), map[string]any{
 		"verdict":     out.Verdict,

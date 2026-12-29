@@ -1,8 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
+import type { PelicanProgress } from '../types';
 
 interface DrawingWaitStageProps {
   kind: '2d' | '3d';
   title?: string;
+  progress?: PelicanProgress | null;
+  timeoutSec?: number;
+  onRetryLow?: () => void;
 }
 
 interface Palette {
@@ -30,47 +34,29 @@ function readThemePalette(): Palette {
   };
 }
 
-function formatElapsed(ms: number): string {
-  const sec = Math.max(0, ms / 1000);
-  const mins = Math.floor(sec / 60);
-  const rem = sec % 60;
-  const whole = Math.floor(rem);
-  const tenths = Math.floor((rem - whole) * 10);
-  const mm = String(mins).padStart(2, '0');
-  const ss = String(whole).padStart(2, '0');
-  return `${mm}:${ss}.${tenths}s`;
-}
-
-export function DrawingWaitStage({ kind, title }: DrawingWaitStageProps) {
+export function DrawingWaitStage({ kind, title, progress, timeoutSec = 600, onRetryLow }: DrawingWaitStageProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [elapsedMs, setElapsedMs] = useState(0);
-  const [coords, setCoords] = useState(() =>
-    kind === '2d' ? { a: 412, b: 218 } : { a: 184, b: 64 }
-  );
-  const [ledHead, setLedHead] = useState(0);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const ledHead = Math.floor(elapsedMs * 0.012) % 22;
+  const elapsedSec = Math.floor(progress?.elapsedSec ?? elapsedMs / 1000);
+  const received = progress ? progress.textChars + progress.thinkChars : 0;
+  const idleSec = Math.floor(progress?.idleSec ?? 0);
+  const silentSec = received === 0 ? Math.max(idleSec, elapsedSec) : idleSec;
+  const stalled = !!progress && silentSec >= 35;
+  let progressHint = '';
+  if (progress && progress.httpStatus >= 400) {
+    progressHint = '接口返回异常，正在处理';
+  } else if (progress?.httpStatus === 200 && received === 0) {
+    progressHint = '连接已建立，等待首字输出';
+  } else if (!stalled) {
+    progressHint = idleSec > 0 ? `已静默 ${idleSec}s` : received > 0 ? '刚刚仍在输出' : '等待输出';
+  }
 
-  // Live elapsed timer + micro-coordinate / LED sweep updates
   useEffect(() => {
     const start = performance.now();
-    const id = window.setInterval(() => {
-      const now = performance.now();
-      const dt = now - start;
-      setElapsedMs(dt);
-      const t = dt / 1000;
-      if (kind === '2d') {
-        setCoords({
-          a: Math.round(400 + Math.sin(t * 1.45) * 180 + Math.cos(t * 0.7) * 40),
-          b: Math.round(240 + Math.cos(t * 1.25) * 110 + Math.sin(t * 0.9) * 28),
-        });
-      } else {
-        setCoords({
-          a: Math.round(160 + Math.abs(Math.sin(t * 0.9)) * 128),
-          b: Math.round((t * 38) % 360),
-        });
-      }
-      setLedHead(Math.floor(t * 12) % 22);
-    }, 100);
+    const id = window.setInterval(() => setElapsedMs(performance.now() - start), 100);
     return () => window.clearInterval(id);
   }, [kind]);
 
@@ -352,37 +338,46 @@ export function DrawingWaitStage({ kind, title }: DrawingWaitStageProps) {
     };
   }, [kind]);
 
-  const coordText =
-    kind === '2d'
-      ? `PLOTTER X:${String(coords.a).padStart(4, '0')} Y:${String(coords.b).padStart(4, '0')} · 2D VECTOR`
-      : `MESH VERT:${String(coords.a).padStart(4, '0')} ROT:${String(coords.b).padStart(3, '0')}° · 3D ORBIT`;
-
   return (
-    <div ref={hostRef} className="dws-stage" role="status" aria-live="polite">
+    <div ref={hostRef} className="dws-stage">
       <canvas ref={canvasRef} className="dws-canvas" />
-
-      <div className="dws-hud-top">
-        <span className="dws-coord mono">{coordText}</span>
-        <span className="dws-timer mono">{formatElapsed(elapsedMs)}</span>
-      </div>
 
       <div className="dws-card">
         <div className="dws-card-head">
           <span className="dws-ring" aria-hidden="true">
             <span className="dws-ring-core" />
           </span>
-          <span className="dws-heading">
-            {kind === '2d' ? '正在绘制 2D 动态 SVG…' : '正在构建 3D 交互场景…'}
+          <span className="dws-heading" role="status">
+            正在生成 {(progress?.kind ?? kind).toUpperCase()} 画面
           </span>
         </div>
 
-        {title && (
+        {title && !previewOpen && (
           <div className="dws-topic" title={title}>
             <span>🎲</span>
             <span>{title}</span>
           </div>
         )}
 
+        <div className="dws-progress mono">
+          {received > 0 && `已收到 ${received} 字 · `}
+          {progressHint && `${progressHint} · `}
+          {elapsedSec}s / {timeoutSec}s
+        </div>
+        {stalled && (
+          <div className="dws-stall">
+            <span role="status">已静默 {silentSec}s，暂未收到新内容（仍在等待）</span>
+            {onRetryLow && <button className="btn-line" onClick={onRetryLow}>低思考重试（更快）</button>}
+          </div>
+        )}
+        {progress && (
+          <>
+            <button className="btn-quiet" aria-expanded={previewOpen} onClick={() => setPreviewOpen(!previewOpen)}>
+              {previewOpen ? '收起实时输出' : '查看实时输出'}
+            </button>
+            {previewOpen && <pre className="mono audit-output">{progress.preview || '暂无输出'}</pre>}
+          </>
+        )}
         <div className="dws-led-bar" aria-hidden="true">
           {Array.from({ length: 22 }, (_, i) => {
             const dist = (i - ledHead + 22) % 22;

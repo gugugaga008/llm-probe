@@ -45,28 +45,30 @@ func TestStoreCRUDAndBackup(t *testing.T) {
 	// Save & retrieve record
 	think := 0.21
 	rec, err := st.SaveRecord(Record{
-		ChannelID:     ch.ID,
-		ChannelName:   ch.Name,
-		Brand:         "openai",
-		Proto:         "responses",
-		BaseURL:       ch.BaseURL,
-		DeclaredModel: "gpt-5.4",
-		ReturnedModel: "gpt-5.4-2026-03-01",
-		EffortUsed:    "high",
-		TTFTText:      0.45,
-		TTFTThink:     &think,
-		TPS:           102.5,
-		StreamSmooth:  true,
-		Cadence:       []int{4, 6, 8},
-		FPStatus:      "ok",
-		FPConfidence:  98.2,
-		FPDeclaredPct: 98.2,
-		FPMatchModel:  "gpt-5.4",
-		FPMatchFamily: "GPT",
-		TokenizerOK:   true,
-		FPVerdict:     "真身一致",
-		Samples:       []FingerprintSample{{Index: 0, Prompt: "p", Reply: "1 2 3", Count: 3, Expected: 300}},
-		Candidates:    []FingerprintCandidate{{Name: "gpt-5.4", Family: "GPT", Pct: 98.2}},
+		ChannelID:        ch.ID,
+		ChannelName:      ch.Name,
+		Brand:            "openai",
+		Proto:            "responses",
+		BaseURL:          ch.BaseURL,
+		DeclaredModel:    "gpt-5.4",
+		ReturnedModel:    "gpt-5.4-2026-03-01",
+		EffortUsed:       "high",
+		TTFTText:         0.45,
+		TTFTThink:        &think,
+		TPS:              102.5,
+		StreamSmooth:     true,
+		Cadence:          []int{4, 6, 8},
+		FPStatus:         "ok",
+		FPConfidence:     98.2,
+		FPDeclaredPct:    98.2,
+		FPMatchModel:     "gpt-5.4",
+		FPMatchFamily:    "GPT",
+		TokenizerOK:      true,
+		FPVerdict:        "与宣称一致",
+		HealthChecks:     []HealthCheckItem{{Key: "cache", Name: "重复加速", Status: "ok", Summary: "已复用", Detail: "已复用部分背景。", Raw: "cached=80", LatencyMs: 10}},
+		TotalInputTokens: 100, TotalOutputTokens: 20, TotalCachedTokens: 80, CacheHitPct: 80, CacheSpeedupPct: 73.2,
+		Samples:    []FingerprintSample{{Index: 0, Prompt: "p", Reply: "1 2 3", Count: 3, Expected: 300}},
+		Candidates: []FingerprintCandidate{{Name: "gpt-5.4", Family: "GPT", Pct: 98.2}},
 	})
 	if err != nil {
 		t.Fatalf("save record: %v", err)
@@ -78,6 +80,9 @@ func TestStoreCRUDAndBackup(t *testing.T) {
 	}
 
 	// Settings
+	if got := recs[0]; len(got.HealthChecks) != 1 || got.HealthChecks[0] != rec.HealthChecks[0] || got.TotalInputTokens != 100 || got.TotalOutputTokens != 20 || got.TotalCachedTokens != 80 || got.CacheHitPct != 80 || got.CacheSpeedupPct != 73.2 {
+		t.Fatalf("health fields: %+v", got)
+	}
 	if err := st.PutSettings(map[string]string{"theme": "dark"}); err != nil {
 		t.Fatalf("put settings: %v", err)
 	}
@@ -102,5 +107,36 @@ func TestStoreCRUDAndBackup(t *testing.T) {
 	}
 	if err := st.DeleteChannel(ch.ID); err != nil {
 		t.Fatalf("delete channel: %v", err)
+	}
+}
+
+func TestRecordMigration(t *testing.T) {
+	dir := t.TempDir()
+	st, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = st.SaveRecord(Record{ID: "old"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, col := range []string{"health_checks_json", "total_input_tokens", "total_output_tokens", "total_cached_tokens", "cache_hit_pct", "cache_speedup_pct"} {
+		if _, err = st.db.Exec("ALTER TABLE records DROP COLUMN " + col); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	st, err = Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	if err = st.migrate(); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.GetRecord("old")
+	if err != nil || got == nil || got.HealthChecks == nil || len(got.HealthChecks) != 0 || got.CacheHitPct != -1 || got.TotalInputTokens != 0 || got.TotalOutputTokens != 0 || got.TotalCachedTokens != 0 || got.CacheSpeedupPct != 0 {
+		t.Fatalf("migrated: %+v, %v", got, err)
 	}
 }

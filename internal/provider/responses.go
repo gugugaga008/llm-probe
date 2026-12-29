@@ -3,19 +3,11 @@ package provider
 import (
 	"context"
 	"encoding/json"
-	"errors"
-	"io"
 	"strings"
-	"time"
 )
 
-func (c *Client) callResponses(ctx context.Context, cfg ChannelConfig, req ChatRequest, onEvent func(StreamEvent)) (CallResult, error) {
-	endpoint := ResolveChatEndpoint(cfg.BaseURL, ProtoResponses, cfg.ChatPath)
-	payload := map[string]any{
-		"model":  req.Model,
-		"input":  req.Prompt,
-		"stream": req.Stream,
-	}
+func (client *Client) callResponses(ctx context.Context, cfg ChannelConfig, req ChatRequest, onEvent func(StreamEvent)) (CallResult, error) {
+	payload := map[string]any{"model": req.Model, "input": req.Prompt, "stream": req.Stream}
 	if strings.TrimSpace(req.System) != "" {
 		payload["instructions"] = req.System
 	}
@@ -25,154 +17,118 @@ func (c *Client) callResponses(ctx context.Context, cfg ChannelConfig, req ChatR
 	if req.Temperature != nil {
 		payload["temperature"] = *req.Temperature
 	}
-
 	switch req.Effort {
 	case "off":
 		payload["reasoning"] = map[string]any{"effort": "none"}
 	case "low", "medium", "high", "xhigh":
 		payload["reasoning"] = map[string]any{"effort": req.Effort}
 	}
-
-	httpReq, err := c.newRequest(ctx, "POST", endpoint, payload, cfg)
-	if err != nil {
-		return CallResult{}, err
-	}
-
-	started := time.Now()
-	resp, err := c.HTTP.Do(httpReq)
-	if err != nil {
-		return CallResult{}, err
-	}
-	defer resp.Body.Close()
-
-	res := CallResult{StartedAt: started, StatusCode: resp.StatusCode}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return res, errors.New(readErrorBody(resp))
-	}
-
-	ct := strings.ToLower(resp.Header.Get("Content-Type"))
-	if !req.Stream || strings.Contains(ct, "application/json") {
-		raw, err := io.ReadAll(resp.Body)
-		if err != nil {
-			return res, err
+	if turn := req.turn; turn != nil {
+		if turn.JSONSchema != nil {
+			payload["text"] = map[string]any{"format": map[string]any{"type": "json_schema", "name": "answer", "strict": true, "schema": turn.JSONSchema}}
 		}
-		var parsed struct {
-			Model  string `json:"model"`
-			Output []struct {
-				Type    string `json:"type"`
-				Content []struct {
-					Type string `json:"type"`
-					Text string `json:"text"`
-				} `json:"content"`
-				Summary []struct {
-					Text string `json:"text"`
-				} `json:"summary"`
-			} `json:"output"`
-			Usage struct {
-				InputTokens         int `json:"input_tokens"`
-				OutputTokens        int `json:"output_tokens"`
-				TotalTokens         int `json:"total_tokens"`
-				OutputTokensDetails struct {
-					ReasoningTokens int `json:"reasoning_tokens"`
-				} `json:"output_tokens_details"`
-			} `json:"usage"`
-		}
-		if err := json.Unmarshal(raw, &parsed); err != nil {
-			return res, err
-		}
-		now := time.Now()
-		var textBuf, thinkBuf strings.Builder
-		for _, item := range parsed.Output {
-			for _, part := range item.Content {
-				if part.Text != "" {
-					textBuf.WriteString(part.Text)
-				}
-			}
-			for _, s := range item.Summary {
-				if s.Text != "" {
-					thinkBuf.WriteString(s.Text)
-				}
+		if tool := turn.Tool; tool != nil {
+			payload["tools"] = []map[string]any{{"type": "function", "name": tool.Name, "description": tool.Description, "parameters": tool.Parameters, "strict": true}}
+			if len(turn.Results) == 0 {
+				payload["tool_choice"] = map[string]any{"type": "function", "name": tool.Name}
 			}
 		}
-		recordDelta(&res, StreamEvent{
-			At:            now,
-			ReturnedModel: parsed.Model,
-			ThinkingDelta: thinkBuf.String(),
-			TextDelta:     textBuf.String(),
-			Usage: &Usage{
-				InputTokens:     parsed.Usage.InputTokens,
-				OutputTokens:    parsed.Usage.OutputTokens,
-				ReasoningTokens: parsed.Usage.OutputTokensDetails.ReasoningTokens,
-				TotalTokens:     parsed.Usage.TotalTokens,
-			},
-			Done: true,
-		}, onEvent)
-		res.CompletedAt = now
-		res.Duration = now.Sub(started)
-		return res, nil
-	}
-
-	err = scanSSE(resp.Body, func(eventName, data string) bool {
-		if data == "[DONE]" {
-			return false
-		}
-		var obj struct {
-			Type     string `json:"type"`
-			Delta    string `json:"delta"`
-			Text     string `json:"text"`
-			Response *struct {
-				Model string `json:"model"`
-				Usage *struct {
-					InputTokens         int `json:"input_tokens"`
-					OutputTokens        int `json:"output_tokens"`
-					TotalTokens         int `json:"total_tokens"`
-					OutputTokensDetails struct {
-						ReasoningTokens int `json:"reasoning_tokens"`
-					} `json:"output_tokens_details"`
-				} `json:"usage"`
-			} `json:"response"`
-		}
-		if json.Unmarshal([]byte(data), &obj) != nil {
-			return true
-		}
-		evType := obj.Type
-		if evType == "" {
-			evType = eventName
-		}
-
-		ev := StreamEvent{At: time.Now()}
-		switch evType {
-		case "response.created", "response.in_progress":
-			if obj.Response != nil {
-				ev.ReturnedModel = obj.Response.Model
+		if len(turn.Results) > 0 {
+			input := []map[string]any{{"role": "user", "content": req.Prompt}}
+			for _, result := range turn.Results {
+				call := result.Call
+				input = append(input, map[string]any{"type": "function_call", "call_id": call.ID, "name": call.Name, "arguments": call.Arguments}, map[string]any{"type": "function_call_output", "call_id": call.ID, "output": result.Output})
 			}
+			payload["input"] = input
+		}
+	}
+	return client.sendChat(ctx, cfg, req, payload, parseResponses, onEvent)
+}
+
+type responseBody struct {
+	ID, Object, Model, Status string
+	Error                     *json.RawMessage
+	IncompleteDetails         struct{ Reason string } `json:"incomplete_details"`
+	Output                    []struct {
+		Type, Name, Arguments string
+		CallID                string `json:"call_id"`
+		Content, Summary      []struct{ Text string }
+	}
+	Usage *struct {
+		Input        int `json:"input_tokens"`
+		Output       int `json:"output_tokens"`
+		Total        int `json:"total_tokens"`
+		InputDetails struct {
+			Cached *int `json:"cached_tokens"`
+		} `json:"input_tokens_details"`
+		OutputDetails struct {
+			Reasoning int `json:"reasoning_tokens"`
+		} `json:"output_tokens_details"`
+	}
+}
+
+func parseResponses(res *CallResult, event string, data []byte, streaming bool) (StreamEvent, error) {
+	var ev StreamEvent
+	var body responseBody
+	if streaming {
+		var frame struct {
+			Type, Delta string
+			Response    *responseBody
+			Error       *json.RawMessage
+		}
+		if err := json.Unmarshal(data, &frame); err != nil {
+			return ev, err
+		}
+		if frame.Type != "" && event != "error" && event != "response.failed" {
+			event = frame.Type
+		}
+		if frame.Error != nil {
+			event = "error"
+		}
+		switch event {
 		case "response.reasoning_summary_text.delta", "response.reasoning_text.delta":
-			ev.ThinkingDelta = obj.Delta
+			ev.ThinkingDelta = frame.Delta
 		case "response.output_text.delta":
-			ev.TextDelta = obj.Delta
+			ev.TextDelta = frame.Delta
 		case "response.completed", "response.done":
-			if obj.Response != nil {
-				ev.ReturnedModel = obj.Response.Model
-				if obj.Response.Usage != nil {
-					ev.Usage = &Usage{
-						InputTokens:     obj.Response.Usage.InputTokens,
-						OutputTokens:    obj.Response.Usage.OutputTokens,
-						ReasoningTokens: obj.Response.Usage.OutputTokensDetails.ReasoningTokens,
-						TotalTokens:     obj.Response.Usage.TotalTokens,
-					}
-				}
-			}
+			res.SawDone = true
+			res.FinishReason = "completed"
+		case "response.incomplete":
+			res.SawDone = true
+		case "":
+			res.InvalidFrame = true
 		}
-		if ev.ReturnedModel != "" || ev.ThinkingDelta != "" || ev.TextDelta != "" || ev.Usage != nil {
-			recordDelta(&res, ev, onEvent)
+		if frame.Response != nil {
+			body = *frame.Response
 		}
-		return true
-	})
-
-	res.CompletedAt = time.Now()
-	res.Duration = res.CompletedAt.Sub(started)
-	if onEvent != nil {
-		onEvent(StreamEvent{Done: true, At: res.CompletedAt})
+	} else if err := json.Unmarshal(data, &body); err != nil {
+		return ev, err
 	}
-	return res, err
+	reason := body.Status
+	if body.IncompleteDetails.Reason != "" {
+		reason = body.IncompleteDetails.Reason
+	}
+	res.frame(body.ID, body.Object, reason)
+	ev.ReturnedModel = body.Model
+	if usage := body.Usage; usage != nil {
+		ev.Usage = &Usage{InputTokens: usage.Input, OutputTokens: usage.Output, TotalTokens: usage.Total, ReasoningTokens: usage.OutputDetails.Reasoning, CachedTokens: res.cached(usage.InputDetails.Cached)}
+	}
+	if event == "response.failed" || event == "error" || body.Status == "failed" || body.Error != nil {
+		return ev, providerError("response.failed", data)
+	}
+	if streaming && (!res.SawDone || res.Text != "" || res.ThinkingText != "") {
+		return ev, nil
+	}
+	for _, item := range body.Output {
+		if item.Type == "function_call" {
+			res.ToolCalls = append(res.ToolCalls, ToolCall{ID: item.CallID, Name: item.Name, Arguments: item.Arguments})
+		}
+		for _, part := range item.Content {
+			ev.TextDelta += part.Text
+		}
+		for _, part := range item.Summary {
+			ev.ThinkingDelta += part.Text
+		}
+	}
+	return ev, nil
 }

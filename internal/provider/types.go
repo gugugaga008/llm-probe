@@ -32,25 +32,63 @@ func (c ChannelConfig) Timeout() time.Duration {
 
 // ChatRequest describes a direct, harness-free LLM API request.
 type ChatRequest struct {
-	Model       string   `json:"model"`
-	Prompt      string   `json:"prompt"`
-	System      string   `json:"system,omitempty"`
-	Effort      string   `json:"effort,omitempty"` // default | off | low | medium | high | xhigh
-	MaxTokens   int      `json:"maxTokens,omitempty"`
-	Temperature *float64 `json:"temperature,omitempty"`
-	Stream      bool     `json:"stream"`
+	Model        string   `json:"model"`
+	Prompt       string   `json:"prompt"`
+	System       string   `json:"system,omitempty"`
+	Effort       string   `json:"effort,omitempty"` // default | off | low | medium | high | xhigh
+	MaxTokens    int      `json:"maxTokens,omitempty"`
+	Temperature  *float64 `json:"temperature,omitempty"`
+	Stream       bool     `json:"stream"`
+	Stop         []string `json:"stop,omitempty"`
+	CacheControl bool     `json:"cacheControl,omitempty"`
+	turn         *TurnOptions
+}
+
+type Tool struct {
+	Name        string
+	Description string
+	Parameters  map[string]any
+}
+
+type ToolCall struct {
+	ID        string
+	Name      string
+	Arguments string
+}
+
+type ToolResult struct {
+	Call   ToolCall
+	Output string
+}
+
+type TurnOptions struct {
+	JSONSchema map[string]any
+	Tool       *Tool
+	Results    []ToolResult
 }
 
 // Usage captures normalized token counts returned by any of the 3 protocols.
 type Usage struct {
-	InputTokens     int `json:"inputTokens"`
-	OutputTokens    int `json:"outputTokens"`
-	ReasoningTokens int `json:"reasoningTokens"`
-	TotalTokens     int `json:"totalTokens"`
+	InputTokens      int `json:"inputTokens"`
+	OutputTokens     int `json:"outputTokens"`
+	ReasoningTokens  int `json:"reasoningTokens"`
+	TotalTokens      int `json:"totalTokens"`
+	CachedTokens     int `json:"cachedTokens"`
+	CacheWriteTokens int `json:"cacheWriteTokens"`
+}
+
+func (usage *Usage) Add(other Usage) {
+	usage.InputTokens += other.InputTokens
+	usage.OutputTokens += other.OutputTokens
+	usage.TotalTokens += other.TotalTokens
+	usage.ReasoningTokens += other.ReasoningTokens
+	usage.CachedTokens += other.CachedTokens
+	usage.CacheWriteTokens += other.CacheWriteTokens
 }
 
 // StreamEvent represents a parsed SSE event emitted while streaming.
 type StreamEvent struct {
+	StatusCode    int
 	ThinkingDelta string
 	TextDelta     string
 	ReturnedModel string
@@ -61,17 +99,25 @@ type StreamEvent struct {
 
 // CallResult summarizes a completed streaming or non-streaming call.
 type CallResult struct {
-	ThinkingText  string        `json:"thinkingText"`
-	Text          string        `json:"text"`
-	ReturnedModel string        `json:"returnedModel"`
-	Usage         Usage         `json:"usage"`
-	StartedAt     time.Time     `json:"startedAt"`
-	FirstThinkAt  time.Time     `json:"firstThinkAt"`
-	FirstTextAt   time.Time     `json:"firstTextAt"`
-	CompletedAt   time.Time     `json:"completedAt"`
-	ChunkTimes    []time.Time   `json:"chunkTimes"`
-	StatusCode    int           `json:"statusCode"`
-	Duration      time.Duration `json:"duration"`
+	ResponseID     string        `json:"responseId"`
+	ObjectType     string        `json:"objectType"`
+	FinishReason   string        `json:"finishReason"`
+	SawDone        bool          `json:"sawDone"`
+	StreamedEvents int           `json:"streamedEvents"`
+	InvalidFrame   bool          `json:"invalidFrame"`
+	CacheReported  bool          `json:"cacheReported"`
+	ToolCalls      []ToolCall    `json:"toolCalls,omitempty"`
+	ThinkingText   string        `json:"thinkingText"`
+	Text           string        `json:"text"`
+	ReturnedModel  string        `json:"returnedModel"`
+	Usage          Usage         `json:"usage"`
+	StartedAt      time.Time     `json:"startedAt"`
+	FirstThinkAt   time.Time     `json:"firstThinkAt"`
+	FirstTextAt    time.Time     `json:"firstTextAt"`
+	CompletedAt    time.Time     `json:"completedAt"`
+	ChunkTimes     []time.Time   `json:"chunkTimes"`
+	StatusCode     int           `json:"statusCode"`
+	Duration       time.Duration `json:"duration"`
 }
 
 // ProtocolProbeResult reports whether a specific protocol endpoint responded successfully.

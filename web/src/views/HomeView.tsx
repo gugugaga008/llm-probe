@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { AuditOptions, AuditRecord, Channel, DrawPool, DrawPromptMode, Effort, LibraryInfo, PelicanMode, ProxyConfig, RefModel } from '../types';
+import type { AuditOptions, AuditRecord, AuditStage, Channel, DrawPool, DrawPromptMode, Effort, HealthCheckItem, LibraryInfo, PelicanMode, ProxyConfig, RefModel } from '../types';
+import { verdictLabels } from '../utils/audit';
+import { AuditProgress } from '../components/AuditProgress';
 import { PROTO_INFO } from '../types';
 import {
   calcComposite,
@@ -31,6 +33,8 @@ interface HomeViewProps {
   isRunning: boolean;
   elapsedSec: number;
   liveSamples: LiveSampleState[];
+  stage: AuditStage;
+  liveHealthChecks: HealthCheckItem[];
   liveStatusText: string;
   library: LibraryInfo;
   proxy: ProxyConfig;
@@ -99,6 +103,8 @@ export function HomeView({
   isRunning,
   elapsedSec,
   liveSamples,
+  stage,
+  liveHealthChecks,
   liveStatusText,
   library,
   proxy,
@@ -319,8 +325,8 @@ export function HomeView({
           <span className="live-dot" />
           <span>本地直连 · 无需公网暴露 · 零人机验证</span>
         </div>
-        <h1 className="launch-h1">选定中转站，一键验明真身与速度</h1>
-        <div className="launch-sub">直连检测多系列模型的真实指纹、首字吞吐、真假流式与随机动态绘图表现。</div>
+        <h1 className="launch-h1">选定中转站，核验模型一致性与速度</h1>
+        <div className="launch-sub">比对模型指纹，查看首字延迟、输出速度、基础能力与绘图表现。</div>
 
         <div className="launch-console">
           <div className="console-primary">
@@ -521,13 +527,31 @@ export function HomeView({
                 />
                 指纹低思考
               </label>
-              <label className="chk" data-tip="额外发送短文本核验上游 usage 分词器计费是否正常">
+              <label className="chk" data-tip="发送一段短文本，核对计费字数是否正常">
                 <input
                   type="checkbox"
                   checked={opts.tokenizer}
                   onChange={(e) => onChangeOpts({ tokenizer: e.target.checked })}
                 />
                 分词器核验
+              </label>
+              <label className="chk">
+                <input
+                  type="checkbox"
+                  checked={opts.checkHealth}
+                  disabled={isRunning}
+                  onChange={(event) => onChangeOpts({ checkHealth: event.target.checked })}
+                />
+                基础体检（规范 / 参数 / 设定 / 重复加速）
+              </label>
+              <label className="chk">
+                <input
+                  type="checkbox"
+                  checked={opts.checkTools}
+                  disabled={isRunning}
+                  onChange={(event) => onChangeOpts({ checkTools: event.target.checked })}
+                />
+                插件与格式能力
               </label>
             </div>
           </div>
@@ -603,6 +627,15 @@ export function HomeView({
         {/* Live 3-column Pixel-Rain Sampling Deck */}
         {isRunning && (
           <div className="sampling-deck">
+            <AuditProgress
+              stage={stage}
+              checks={liveHealthChecks}
+              checksLabel={[
+                opts.fpRounds > 0 && '指纹',
+                opts.checkHealth ? '基础体检' : opts.checkTools && '插件与格式',
+              ].filter(Boolean).join('与') || '能力核验'}
+              drawingOff={opts.pelicanMode === 'off'}
+            />
             <div className="deck-bar">
               <div style={{ display: 'flex', alignItems: 'center', gap: 10 }} className="mono">
                 <span className="req-pill">
@@ -624,7 +657,7 @@ export function HomeView({
               </div>
             </div>
 
-            {liveSamples.length > 0 && (
+            {liveSamples.length > 0 && (stage === 'checks' || stage === 'drawing') && (
               <div className="sample-grid">
                 {liveSamples.map((s) => {
                   const isDone = s.state === 'complete';
@@ -738,7 +771,7 @@ export function HomeView({
                 barCol = tierBarCol(t);
                 valText = r.fpStatus === 'skipped' ? '未测' : `${auth.toFixed(1)}%`;
                 valCls = tierTextCls(t);
-                subText = r.fpStatus === 'ok' ? `命中 ${r.fpMatchModel}` : r.fpVerdict;
+                subText = r.fpStatus === 'ok' ? `命中 ${r.fpMatchModel}` : verdictLabels[r.fpStatus];
               } else if (rankDim === 'ttft') {
                 const t = ttftTier(r.ttftText);
                 barPct = Math.max(12, Math.round((1 - r.ttftText / (maxTtft * 1.18)) * 100));

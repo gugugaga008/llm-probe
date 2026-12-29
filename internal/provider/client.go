@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -23,6 +24,22 @@ type Client struct {
 	proxyMu     sync.RWMutex
 	proxyCfg    ProxyConfig
 	proxyParsed *url.URL
+	limit       chan struct{}
+	onUsage     func(Usage)
+}
+
+func (client *Client) WithCallScope(maxConcurrent int, onUsage func(Usage)) *Client {
+	scoped := &Client{HTTP: client.HTTP, Logger: client.Logger, onUsage: onUsage}
+	if maxConcurrent > 0 {
+		scoped.limit = make(chan struct{}, maxConcurrent)
+	}
+	return scoped
+}
+
+func (client *Client) ChatTurn(ctx context.Context, cfg ChannelConfig, req ChatRequest, options TurnOptions) (CallResult, error) {
+	req.Stream = false
+	req.turn = &options
+	return client.StreamChat(ctx, cfg, req, nil)
 }
 
 func NewClient() *Client {
@@ -55,6 +72,14 @@ func NewClient() *Client {
 // StreamChat sends a direct request using the channel's configured protocol,
 // invoking onEvent for each SSE delta as it arrives.
 func (c *Client) StreamChat(ctx context.Context, cfg ChannelConfig, req ChatRequest, onEvent func(StreamEvent)) (CallResult, error) {
+	if c.limit != nil {
+		select {
+		case c.limit <- struct{}{}:
+			defer func() { <-c.limit }()
+		case <-ctx.Done():
+			return CallResult{}, ctx.Err()
+		}
+	}
 	ctx, cancel := context.WithTimeout(ctx, cfg.Timeout())
 	defer cancel()
 
@@ -71,6 +96,9 @@ func (c *Client) StreamChat(ctx context.Context, cfg ChannelConfig, req ChatRequ
 		res, err = c.callOpenAI(ctx, cfg, req, onEvent)
 	}
 	durMs := time.Since(t0).Milliseconds()
+	if c.onUsage != nil {
+		c.onUsage(res.Usage)
+	}
 	meta := map[string]any{
 		"proto":    cfg.Proto,
 		"endpoint": endpoint,
@@ -90,6 +118,126 @@ func (c *Client) StreamChat(ctx context.Context, cfg ChannelConfig, req ChatRequ
 		c.Logger.Info("http", fmt.Sprintf("HTTP %d %s (%dms)", res.StatusCode, req.Model, durMs), meta)
 	}
 	return res, err
+}
+
+type parseFrame func(res *CallResult, event string, data []byte, streaming bool) (StreamEvent, error)
+
+func providerError(event string, data []byte) error {
+	var detail struct {
+		Message  string
+		Error    json.RawMessage
+		Response *struct{ Error json.RawMessage }
+	}
+	_ = json.Unmarshal(data, &detail)
+	if detail.Response != nil && detail.Response.Error != nil {
+		detail.Error = detail.Response.Error
+	}
+	if len(detail.Error) > 0 {
+		var nested struct{ Message string }
+		if json.Unmarshal(detail.Error, &nested) == nil && nested.Message != "" {
+			detail.Message = nested.Message
+		} else if detail.Message == "" {
+			detail.Message = string(detail.Error)
+		}
+	}
+	if detail.Message == "" {
+		detail.Message = string(data)
+	}
+	return fmt.Errorf("provider %s: %.400s", event, detail.Message)
+}
+
+func (client *Client) sendChat(ctx context.Context, cfg ChannelConfig, req ChatRequest, payload map[string]any, parse parseFrame, onEvent func(StreamEvent)) (res CallResult, err error) {
+	endpoint := ResolveChatEndpoint(cfg.BaseURL, cfg.Proto, cfg.ChatPath)
+	httpReq, err := client.newRequest(ctx, http.MethodPost, endpoint, payload, cfg)
+	if err != nil {
+		return res, err
+	}
+	res.StartedAt = time.Now()
+	defer func() {
+		res.CompletedAt = time.Now()
+		res.Duration = res.CompletedAt.Sub(res.StartedAt)
+	}()
+	resp, err := client.HTTP.Do(httpReq)
+	if err != nil {
+		return res, err
+	}
+	defer resp.Body.Close()
+	res.StatusCode = resp.StatusCode
+	if onEvent != nil {
+		onEvent(StreamEvent{StatusCode: resp.StatusCode, At: time.Now()})
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return res, errors.New(readErrorBody(resp))
+	}
+	if !req.Stream || strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "application/json") {
+		raw, readErr := io.ReadAll(resp.Body)
+		if readErr != nil {
+			return res, readErr
+		}
+		ev, parseErr := parse(&res, "", raw, false)
+		if parseErr != nil {
+			res.InvalidFrame = true
+			recordDelta(&res, ev, nil)
+			return res, parseErr
+		}
+		ev.Done = true
+		recordDelta(&res, ev, onEvent)
+		return res, nil
+	}
+	var frameErr error
+	err = scanSSE(resp.Body, func(event, data string) bool {
+		res.StreamedEvents++
+		if data == "[DONE]" && cfg.Proto != ProtoAnthropic && event != "error" && event != "response.failed" {
+			res.SawDone = true
+			return false
+		}
+		ev, parseErr := parse(&res, event, []byte(data), true)
+		if parseErr != nil {
+			res.InvalidFrame = true
+			recordDelta(&res, ev, nil)
+			frameErr = parseErr
+			return false
+		}
+		recordDelta(&res, ev, onEvent)
+		return !res.SawDone
+	})
+	if frameErr != nil {
+		err = frameErr
+	}
+	if err == nil && res.Text == "" && res.ThinkingText == "" && len(res.ToolCalls) == 0 {
+		res.InvalidFrame = true
+		err = errors.New("provider returned an empty stream")
+	}
+	if onEvent != nil {
+		onEvent(StreamEvent{Done: res.SawDone, StatusCode: res.StatusCode, At: time.Now()})
+	}
+	return res, err
+}
+
+func (res *CallResult) frame(id, object, reason string) {
+	if id != "" {
+		if res.ResponseID != "" && res.ResponseID != id {
+			res.InvalidFrame = true
+		}
+		res.ResponseID = id
+	}
+	if object != "" {
+		if res.ObjectType != "" && res.ObjectType != object {
+			res.InvalidFrame = true
+		}
+		res.ObjectType = object
+	}
+	if reason != "" {
+		res.FinishReason = reason
+	}
+}
+
+func (res *CallResult) cached(count *int) int {
+	if count == nil {
+		return 0
+	}
+	res.CacheReported = true
+	return *count
 }
 
 func (c *Client) newRequest(ctx context.Context, method, endpoint string, body any, cfg ChannelConfig) (*http.Request, error) {
@@ -198,6 +346,7 @@ func scanSSE(r io.Reader, handle func(eventName, data string) bool) error {
 }
 
 func recordDelta(res *CallResult, ev StreamEvent, onEvent func(StreamEvent)) {
+	ev.StatusCode = res.StatusCode
 	now := ev.At
 	if now.IsZero() {
 		now = time.Now()
@@ -221,17 +370,23 @@ func recordDelta(res *CallResult, ev StreamEvent, onEvent func(StreamEvent)) {
 		res.ChunkTimes = append(res.ChunkTimes, now)
 	}
 	if ev.Usage != nil {
-		if ev.Usage.InputTokens > 0 {
+		if ev.Usage.InputTokens != 0 {
 			res.Usage.InputTokens = ev.Usage.InputTokens
 		}
-		if ev.Usage.OutputTokens > 0 {
+		if ev.Usage.OutputTokens != 0 {
 			res.Usage.OutputTokens = ev.Usage.OutputTokens
 		}
-		if ev.Usage.ReasoningTokens > 0 {
+		if ev.Usage.ReasoningTokens != 0 {
 			res.Usage.ReasoningTokens = ev.Usage.ReasoningTokens
 		}
-		if ev.Usage.TotalTokens > 0 {
+		if ev.Usage.TotalTokens != 0 {
 			res.Usage.TotalTokens = ev.Usage.TotalTokens
+		}
+		if ev.Usage.CachedTokens != 0 || res.CacheReported {
+			res.Usage.CachedTokens = ev.Usage.CachedTokens
+		}
+		if ev.Usage.CacheWriteTokens != 0 {
+			res.Usage.CacheWriteTokens = ev.Usage.CacheWriteTokens
 		}
 	}
 	if onEvent != nil {

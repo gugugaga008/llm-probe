@@ -10,7 +10,9 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+	"unicode/utf8"
 
 	"modellens/internal/provider"
 )
@@ -24,9 +26,9 @@ const (
 	MinDrawTimeoutSec     = 60
 	MaxDrawTimeoutSec     = 3600
 
-	classicPelicanTitle    = "鹈鹕骑自行车"
-	pelican2DPrompt        = "Generate a clean, well-proportioned SVG of a pelican riding a bicycle. Include two spoked wheels, frame, handlebars, pedals, pelican body, wings, curved neck, head, eye, and iconic beak pouch. Output ONLY valid <svg>...</svg> code with no markdown explanation."
-	pelican3DPrompt        = "Create a single self-contained HTML file containing an interactive 3D scene (pure HTML5 Canvas 3D projection or inline CSS/Canvas — no external CDN URLs required) of a pelican riding a bicycle that smoothly rotates and allows mouse drag to orbit 360 degrees. Output ONLY the complete HTML code."
+	classicPelicanTitle = "鹈鹕骑自行车"
+	pelican2DPrompt     = "Generate a clean, well-proportioned SVG of a pelican riding a bicycle. Include two spoked wheels, frame, handlebars, pedals, pelican body, wings, curved neck, head, eye, and iconic beak pouch. Output ONLY valid <svg>...</svg> code with no markdown explanation."
+	pelican3DPrompt     = "Create a single self-contained HTML file containing an interactive 3D scene (pure HTML5 Canvas 3D projection or inline CSS/Canvas — no external CDN URLs required) of a pelican riding a bicycle that smoothly rotates and allows mouse drag to orbit 360 degrees. Output ONLY the complete HTML code."
 )
 
 var (
@@ -137,19 +139,19 @@ func RollDrawPrompt(mode string) DrawPromptSpec {
 }
 
 var (
-	svgBlockRe      = regexp.MustCompile(`(?is)<svg\b[^>]*>.*?</svg>`)
-	svgOpenTagRe    = regexp.MustCompile(`(?is)^<svg\b([^>]*)>`)
-	svgRootAttrRe   = regexp.MustCompile(`(?is)(?:^|[\s"'])(width|height|viewBox|preserveAspectRatio)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))`)
-	scriptTagRe     = regexp.MustCompile(`(?is)<script\b[^>]*>.*?</script>`)
-	foreignObjRe    = regexp.MustCompile(`(?is)<foreignObject\b[^>]*>.*?</foreignObject>`)
-	eventAttrRe     = regexp.MustCompile(`(?is)\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)`)
-	jsHrefRe        = regexp.MustCompile(`(?is)(?:href|xlink:href)\s*=\s*(?:"\s*javascript:[^"]*"|'\s*javascript:[^']*')`)
-	extHrefRe       = regexp.MustCompile(`(?is)\s+(?:href|xlink:href)\s*=\s*(?:"\s*https?:[^"]*"|'\s*https?:[^']*')`)
-	extCSSURLRe     = regexp.MustCompile(`(?is)url\(\s*["']?https?:[^)]*\)`)
-	vectorElemRe    = regexp.MustCompile(`(?i)<(?:path|circle|ellipse|rect|line|polyline|polygon)\b`)
-	htmlFenceRe     = regexp.MustCompile("(?is)```html\\s*(.*?)```")
-	anyFenceRe      = regexp.MustCompile("(?is)```[a-z]*\\s*(.*?)```")
-	htmlDocRe       = regexp.MustCompile(`(?is)(<!DOCTYPE html.*</html>|<html\b.*</html>)`)
+	svgBlockRe    = regexp.MustCompile(`(?is)<svg\b[^>]*>.*?</svg>`)
+	svgOpenTagRe  = regexp.MustCompile(`(?is)^<svg\b([^>]*)>`)
+	svgRootAttrRe = regexp.MustCompile(`(?is)(?:^|[\s"'])(width|height|viewBox|preserveAspectRatio)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))`)
+	scriptTagRe   = regexp.MustCompile(`(?is)<script\b[^>]*>.*?</script>`)
+	foreignObjRe  = regexp.MustCompile(`(?is)<foreignObject\b[^>]*>.*?</foreignObject>`)
+	eventAttrRe   = regexp.MustCompile(`(?is)\s+on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)`)
+	jsHrefRe      = regexp.MustCompile(`(?is)(?:href|xlink:href)\s*=\s*(?:"\s*javascript:[^"]*"|'\s*javascript:[^']*')`)
+	extHrefRe     = regexp.MustCompile(`(?is)\s+(?:href|xlink:href)\s*=\s*(?:"\s*https?:[^"]*"|'\s*https?:[^']*')`)
+	extCSSURLRe   = regexp.MustCompile(`(?is)url\(\s*["']?https?:[^)]*\)`)
+	vectorElemRe  = regexp.MustCompile(`(?i)<(?:path|circle|ellipse|rect|line|polyline|polygon)\b`)
+	htmlFenceRe   = regexp.MustCompile("(?is)```html\\s*(.*?)```")
+	anyFenceRe    = regexp.MustCompile("(?is)```[a-z]*\\s*(.*?)```")
+	htmlDocRe     = regexp.MustCompile(`(?is)(<!DOCTYPE html.*</html>|<html\b.*</html>)`)
 )
 
 func parsePositiveSVGNumber(raw string) (string, bool) {
@@ -356,25 +358,116 @@ func resolvePelicanConfig(cfg provider.ChannelConfig, timeoutSec int) provider.C
 	return pCfg
 }
 
-func RunPelican2D(ctx context.Context, client *provider.Client, cfg provider.ChannelConfig, model, effort string, timeoutSec int, customPrompt ...string) (string, float64, int, error) {
+type PelicanProgress struct {
+	Kind       string  `json:"kind"`
+	HTTPStatus int     `json:"httpStatus"`
+	TextChars  int     `json:"textChars"`
+	ThinkChars int     `json:"thinkChars"`
+	ElapsedSec float64 `json:"elapsedSec"`
+	IdleSec    float64 `json:"idleSec"`
+	Preview    string  `json:"preview"`
+}
+
+type drawingError struct {
+	message string
+	cause   error
+}
+
+func (failure drawingError) Error() string { return failure.message }
+func (failure drawingError) Unwrap() error { return failure.cause }
+
+func streamDrawing(ctx context.Context, client *provider.Client, cfg provider.ChannelConfig, model, effort string, timeoutSec int, kind, prompt string, onProgress func(PelicanProgress)) (provider.CallResult, float64, error) {
 	pCfg := resolvePelicanConfig(cfg, timeoutSec)
 	maxTokens := 0
 	if pCfg.Proto == provider.ProtoAnthropic {
 		maxTokens = 16384
 	}
-	prompt := pelican2DPrompt
-	if len(customPrompt) > 0 && strings.TrimSpace(customPrompt[0]) != "" {
-		prompt = customPrompt[0]
+	start := time.Now()
+	lastOutput := start
+	progress := PelicanProgress{Kind: kind}
+	var lock sync.Mutex
+	var preview []rune
+	snapshot := func() PelicanProgress {
+		lock.Lock()
+		defer lock.Unlock()
+		progress.ElapsedSec = round2(time.Since(start).Seconds())
+		progress.IdleSec = round2(time.Since(lastOutput).Seconds())
+		progress.Preview = string(preview)
+		return progress
 	}
-	t0 := time.Now()
+	finished := make(chan struct{})
+	var reporter sync.WaitGroup
+	if onProgress != nil {
+		reporter.Go(func() {
+			ticker := time.NewTicker(500 * time.Millisecond)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-finished:
+					return
+				case <-ticker.C:
+					onProgress(snapshot())
+				}
+			}
+		})
+	}
 	res, err := client.StreamChat(ctx, pCfg, provider.ChatRequest{
 		Model:     model,
 		Prompt:    prompt,
 		Effort:    effort,
 		MaxTokens: maxTokens,
 		Stream:    true,
-	}, nil)
-	dur := round2(time.Since(t0).Seconds())
+	}, func(event provider.StreamEvent) {
+		lock.Lock()
+		defer lock.Unlock()
+		progress.HTTPStatus = event.StatusCode
+		if event.ThinkingDelta == "" && event.TextDelta == "" {
+			return
+		}
+		lastOutput = event.At
+		progress.ThinkChars += utf8.RuneCountInString(event.ThinkingDelta)
+		progress.TextChars += utf8.RuneCountInString(event.TextDelta)
+		if onProgress != nil {
+			preview = append(preview, []rune(event.ThinkingDelta)...)
+			preview = append(preview, []rune(event.TextDelta)...)
+			if len(preview) > 500 {
+				preview = preview[len(preview)-500:]
+			}
+		}
+	})
+	close(finished)
+	reporter.Wait()
+	final := snapshot()
+	if onProgress != nil {
+		onProgress(final)
+	}
+	chars := final.TextChars + final.ThinkChars
+	if err == nil && res.StreamedEvents > 0 && !res.SawDone && (chars == 0 || res.InvalidFrame) {
+		err = errors.New("回复未完成")
+	}
+	if err != nil && !errors.Is(err, context.Canceled) {
+		switch {
+		case chars > 0:
+			err = drawingError{fmt.Sprintf("已收到 %d 字，但在最后输出后静默 %.0fs 未完成（疑似中转断流或输出未闭合）", chars, final.IdleSec), err}
+		case res.StatusCode == 200:
+			err = drawingError{fmt.Sprintf("连接已建立，但等待 %.1fs 全程未收到任何回复内容（建议切换低思考重试，或检查中转线路）", final.ElapsedSec), err}
+		case errors.Is(err, context.DeadlineExceeded):
+			err = drawingError{fmt.Sprintf("等待 %.1fs 仍未建立连接，请检查中转线路。", final.ElapsedSec), err}
+		}
+	}
+	return res, final.ElapsedSec, err
+}
+
+func RunPelican2D(ctx context.Context, client *provider.Client, cfg provider.ChannelConfig, model, effort string, timeoutSec int, customPrompt ...string) (string, float64, int, error) {
+	return RunPelican2DWithProgress(ctx, client, cfg, model, effort, timeoutSec, nil, customPrompt...)
+}
+
+func RunPelican2DWithProgress(ctx context.Context, client *provider.Client, cfg provider.ChannelConfig, model, effort string, timeoutSec int, onProgress func(PelicanProgress), customPrompt ...string) (string, float64, int, error) {
+	prompt := pelican2DPrompt
+	if len(customPrompt) > 0 && strings.TrimSpace(customPrompt[0]) != "" {
+		prompt = customPrompt[0]
+	}
+	res, dur, err := streamDrawing(ctx, client, cfg, model, effort, timeoutSec, "2d", prompt, onProgress)
 	if err != nil {
 		return "", dur, 0, err
 	}
@@ -394,24 +487,15 @@ func RunPelican2D(ctx context.Context, client *provider.Client, cfg provider.Cha
 }
 
 func RunPelican3D(ctx context.Context, client *provider.Client, cfg provider.ChannelConfig, model, effort string, timeoutSec int, customPrompt ...string) (string, float64, error) {
-	pCfg := resolvePelicanConfig(cfg, timeoutSec)
-	maxTokens := 0
-	if pCfg.Proto == provider.ProtoAnthropic {
-		maxTokens = 16384
-	}
+	return RunPelican3DWithProgress(ctx, client, cfg, model, effort, timeoutSec, nil, customPrompt...)
+}
+
+func RunPelican3DWithProgress(ctx context.Context, client *provider.Client, cfg provider.ChannelConfig, model, effort string, timeoutSec int, onProgress func(PelicanProgress), customPrompt ...string) (string, float64, error) {
 	prompt := pelican3DPrompt
 	if len(customPrompt) > 0 && strings.TrimSpace(customPrompt[0]) != "" {
 		prompt = customPrompt[0]
 	}
-	t0 := time.Now()
-	res, err := client.StreamChat(ctx, pCfg, provider.ChatRequest{
-		Model:     model,
-		Prompt:    prompt,
-		Effort:    effort,
-		MaxTokens: maxTokens,
-		Stream:    true,
-	}, nil)
-	dur := round2(time.Since(t0).Seconds())
+	res, dur, err := streamDrawing(ctx, client, cfg, model, effort, timeoutSec, "3d", prompt, onProgress)
 	if err != nil {
 		return "", dur, err
 	}

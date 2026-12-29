@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io/fs"
 	"net/http"
@@ -301,9 +302,9 @@ func (s *Server) handleAuditEvents(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "run not found"})
 		return
 	}
+	defer s.runner.Unsubscribe(runID, ch)
 
-	flusher, ok := w.(http.Flusher)
-	if !ok {
+	if _, ok := w.(http.Flusher); !ok {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "streaming unsupported"})
 		return
 	}
@@ -312,17 +313,20 @@ func (s *Server) handleAuditEvents(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
 
-	send := func(ev runner.Event) {
+	controller := http.NewResponseController(w)
+	send := func(ev runner.Event) bool {
 		b, err := json.Marshal(ev)
-		if err != nil {
-			return
+		if err != nil || r.Context().Err() != nil {
+			return false
 		}
-		_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", ev.Type, string(b))
-		flusher.Flush()
+		_, err = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", ev.Type, b)
+		return err == nil && controller.Flush() == nil
 	}
 
 	for _, ev := range backlog {
-		send(ev)
+		if !send(ev) {
+			return
+		}
 	}
 	if done || ch == nil {
 		return
@@ -333,10 +337,9 @@ func (s *Server) handleAuditEvents(w http.ResponseWriter, r *http.Request) {
 		case <-r.Context().Done():
 			return
 		case ev, open := <-ch:
-			if !open {
+			if !open || !send(ev) {
 				return
 			}
-			send(ev)
 		}
 	}
 }
@@ -432,7 +435,6 @@ func (s *Server) handleRetryPelican(w http.ResponseWriter, r *http.Request) {
 			pm = probe.DrawModeRandom
 		}
 		drawSpec = probe.RollDrawPrompt(pm)
-		_ = s.store.UpdateRecordDrawMeta(id, drawSpec.Mode, drawSpec.Title)
 	} else {
 		pm := rec.DrawPromptMode
 		if pm == "" {
@@ -446,21 +448,10 @@ func (s *Server) handleRetryPelican(w http.ResponseWriter, r *http.Request) {
 		drawTimeoutSec = probe.ResolveDrawTimeoutSec(settings[probe.DrawTimeoutSettingKey])
 	}
 
-	var updated *store.Record
-	if kind == "2d" {
-		svg, dur, nodes, pErr := probe.RunPelican2D(r.Context(), s.client, pCfg, rec.DeclaredModel, effort, drawTimeoutSec, drawSpec.Prompt2D)
-		errMsg := ""
-		if pErr != nil {
-			errMsg = pErr.Error()
-		}
-		updated, err = s.store.UpdateRecordPelican(id, "2d", svg, dur, nodes, errMsg)
-	} else {
-		html, dur, pErr := probe.RunPelican3D(r.Context(), s.client, pCfg, rec.DeclaredModel, effort, drawTimeoutSec, drawSpec.Prompt3D)
-		errMsg := ""
-		if pErr != nil {
-			errMsg = pErr.Error()
-		}
-		updated, err = s.store.UpdateRecordPelican(id, "3d", html, dur, 0, errMsg)
+	updated, err := s.runner.RetryDraw(r.Context(), *rec, kind, effort, pCfg, drawSpec, drawTimeoutSec)
+	if errors.Is(err, runner.ErrDrawSuperseded) {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		return
 	}
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})

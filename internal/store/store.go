@@ -48,48 +48,64 @@ type FingerprintCandidate struct {
 	Pct    float64 `json:"pct"`
 }
 
+type HealthCheckItem struct {
+	Key       string `json:"key"`
+	Name      string `json:"name"`
+	Status    string `json:"status"`
+	Summary   string `json:"summary"`
+	Detail    string `json:"detail"`
+	Raw       string `json:"raw"`
+	LatencyMs int64  `json:"latencyMs"`
+}
+
 type Record struct {
-	ID             string                 `json:"id"`
-	ChannelID      string                 `json:"channelId"`
-	ChannelName    string                 `json:"channelName"`
-	Brand          string                 `json:"brand"`
-	CustomIcon     string                 `json:"customIcon"`
-	Proto          string                 `json:"proto"`
-	BaseURL        string                 `json:"baseUrl"`
-	DeclaredModel   string                 `json:"declaredModel"`
-	ExpectedModel   string                 `json:"expectedModel"`
-	ReturnedModel   string                 `json:"returnedModel"`
-	EffortUsed     string                 `json:"effortUsed"`
-	TTFTText       float64                `json:"ttftText"`
-	TTFTThink      *float64               `json:"ttftThink"`
-	ThinkDur       float64                `json:"thinkDur"`
-	OutDur         float64                `json:"outDur"`
-	TotalSec       float64                `json:"totalSec"`
-	TPS            float64                `json:"tps"`
-	StreamSmooth   bool                   `json:"streamSmooth"`
-	Cadence        []int                  `json:"cadence"`
-	FPStatus       string                 `json:"fpStatus"` // ok | bad | warn | skipped
-	FPConfidence   float64                `json:"fpConfidence"`
-	FPDeclaredPct  float64                `json:"fpDeclaredPct"`
-	FPMatchModel   string                 `json:"fpMatchModel"`
-	FPMatchFamily  string                 `json:"fpMatchFamily"`
-	FPSprite       string                 `json:"fpSprite"`
-	FPSeed         string                 `json:"fpSeed"`
-	TokenizerOK    bool                   `json:"tokenizerOk"`
-	FPVerdict      string                 `json:"fpVerdict"`
-	Samples        []FingerprintSample    `json:"samples"`
-	Candidates     []FingerprintCandidate `json:"candidates"`
-	PelicanMode     string                 `json:"pelicanMode"`
-	DrawPromptMode  string                 `json:"drawPromptMode"`
-	DrawPromptTitle string                 `json:"drawPromptTitle"`
-	Pelican2DSVG    string                 `json:"pelican2dSvg"`
-	Pelican2DTime  float64                `json:"pelican2dTime"`
-	Pelican2DNodes int                    `json:"pelican2dNodes"`
-	Pelican2DError string                 `json:"pelican2dError"`
-	Pelican3DHTML  string                 `json:"pelican3dHtml"`
-	Pelican3DTime  float64                `json:"pelican3dTime"`
-	Pelican3DError string                 `json:"pelican3dError"`
-	CreatedAt      string                 `json:"createdAt"`
+	ID                string                 `json:"id"`
+	ChannelID         string                 `json:"channelId"`
+	ChannelName       string                 `json:"channelName"`
+	Brand             string                 `json:"brand"`
+	CustomIcon        string                 `json:"customIcon"`
+	Proto             string                 `json:"proto"`
+	BaseURL           string                 `json:"baseUrl"`
+	DeclaredModel     string                 `json:"declaredModel"`
+	ExpectedModel     string                 `json:"expectedModel"`
+	ReturnedModel     string                 `json:"returnedModel"`
+	EffortUsed        string                 `json:"effortUsed"`
+	TTFTText          float64                `json:"ttftText"`
+	TTFTThink         *float64               `json:"ttftThink"`
+	ThinkDur          float64                `json:"thinkDur"`
+	OutDur            float64                `json:"outDur"`
+	TotalSec          float64                `json:"totalSec"`
+	TPS               float64                `json:"tps"`
+	StreamSmooth      bool                   `json:"streamSmooth"`
+	Cadence           []int                  `json:"cadence"`
+	FPStatus          string                 `json:"fpStatus"` // ok | bad | warn | skipped
+	FPConfidence      float64                `json:"fpConfidence"`
+	FPDeclaredPct     float64                `json:"fpDeclaredPct"`
+	FPMatchModel      string                 `json:"fpMatchModel"`
+	FPMatchFamily     string                 `json:"fpMatchFamily"`
+	FPSprite          string                 `json:"fpSprite"`
+	FPSeed            string                 `json:"fpSeed"`
+	TokenizerOK       bool                   `json:"tokenizerOk"`
+	FPVerdict         string                 `json:"fpVerdict"`
+	Samples           []FingerprintSample    `json:"samples"`
+	Candidates        []FingerprintCandidate `json:"candidates"`
+	HealthChecks      []HealthCheckItem      `json:"healthChecks"`
+	TotalInputTokens  int                    `json:"totalInputTokens"`
+	TotalOutputTokens int                    `json:"totalOutputTokens"`
+	TotalCachedTokens int                    `json:"totalCachedTokens"`
+	CacheHitPct       float64                `json:"cacheHitPct"`
+	CacheSpeedupPct   float64                `json:"cacheSpeedupPct"`
+	PelicanMode       string                 `json:"pelicanMode"`
+	DrawPromptMode    string                 `json:"drawPromptMode"`
+	DrawPromptTitle   string                 `json:"drawPromptTitle"`
+	Pelican2DSVG      string                 `json:"pelican2dSvg"`
+	Pelican2DTime     float64                `json:"pelican2dTime"`
+	Pelican2DNodes    int                    `json:"pelican2dNodes"`
+	Pelican2DError    string                 `json:"pelican2dError"`
+	Pelican3DHTML     string                 `json:"pelican3dHtml"`
+	Pelican3DTime     float64                `json:"pelican3dTime"`
+	Pelican3DError    string                 `json:"pelican3dError"`
+	CreatedAt         string                 `json:"createdAt"`
 }
 
 type DBStats struct {
@@ -215,6 +231,12 @@ func (s *Store) migrate() error {
 		`ALTER TABLE records ADD COLUMN expected_model TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE records ADD COLUMN draw_prompt_mode TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE records ADD COLUMN draw_prompt_title TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE records ADD COLUMN health_checks_json TEXT NOT NULL DEFAULT '[]'`,
+		`ALTER TABLE records ADD COLUMN total_input_tokens INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE records ADD COLUMN total_output_tokens INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE records ADD COLUMN total_cached_tokens INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE records ADD COLUMN cache_hit_pct REAL NOT NULL DEFAULT -1`,
+		`ALTER TABLE records ADD COLUMN cache_speedup_pct REAL NOT NULL DEFAULT 0`,
 	}
 	for _, alt := range alters {
 		if _, err := s.db.Exec(alt); err != nil {
@@ -348,6 +370,12 @@ func (s *Store) DeleteChannel(id string) error {
 
 // ---------- Records CRUD ----------
 
+const recordColumns = `id,channel_id,channel_name,brand,custom_icon,proto,base_url,declared_model,expected_model,returned_model,effort_used,
+	ttft_text,ttft_think,think_dur,out_dur,total_sec,tps,stream_smooth,cadence_json,
+	fp_status,fp_confidence,fp_declared_pct,fp_match_model,fp_match_family,fp_sprite,fp_seed,tokenizer_ok,fp_verdict,samples_json,candidates_json,
+	health_checks_json,total_input_tokens,total_output_tokens,total_cached_tokens,cache_hit_pct,cache_speedup_pct,
+	pelican_mode,draw_prompt_mode,draw_prompt_title,pelican_2d_svg,pelican_2d_time,pelican_2d_nodes,pelican_2d_error,pelican_3d_html,pelican_3d_time,pelican_3d_error,created_at`
+
 func (s *Store) SaveRecord(r Record) (Record, error) {
 	if r.ID == "" {
 		r.ID = fmt.Sprintf("rec_%d", time.Now().UnixNano())
@@ -364,7 +392,14 @@ func (s *Store) SaveRecord(r Record) (Record, error) {
 	if r.Candidates == nil {
 		r.Candidates = []FingerprintCandidate{}
 	}
+	if r.HealthChecks == nil {
+		r.HealthChecks = []HealthCheckItem{}
+	}
+	if len(r.HealthChecks) == 0 && r.CacheHitPct == 0 {
+		r.CacheHitPct = -1
+	}
 
+	healthJSON, _ := json.Marshal(r.HealthChecks)
 	cadJSON, _ := json.Marshal(r.Cadence)
 	samJSON, _ := json.Marshal(r.Samples)
 	candJSON, _ := json.Marshal(r.Candidates)
@@ -382,11 +417,13 @@ func (s *Store) SaveRecord(r Record) (Record, error) {
 		thinkPtr = *r.TTFTThink
 	}
 
-	_, err := s.db.Exec(`INSERT INTO records (id,channel_id,channel_name,brand,custom_icon,proto,base_url,declared_model,expected_model,returned_model,effort_used,ttft_text,ttft_think,think_dur,out_dur,total_sec,tps,stream_smooth,cadence_json,fp_status,fp_confidence,fp_declared_pct,fp_match_model,fp_match_family,fp_sprite,fp_seed,tokenizer_ok,fp_verdict,samples_json,candidates_json,pelican_mode,draw_prompt_mode,draw_prompt_title,pelican_2d_svg,pelican_2d_time,pelican_2d_nodes,pelican_2d_error,pelican_3d_html,pelican_3d_time,pelican_3d_error,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+	placeholders := strings.Repeat("?,", strings.Count(recordColumns, ",")) + "?"
+	_, err := s.db.Exec(`INSERT INTO records (`+recordColumns+`) VALUES (`+placeholders+`)`,
 		r.ID, r.ChannelID, r.ChannelName, r.Brand, r.CustomIcon, r.Proto, r.BaseURL, r.DeclaredModel, r.ExpectedModel, r.ReturnedModel, r.EffortUsed,
 		r.TTFTText, thinkPtr, r.ThinkDur, r.OutDur, r.TotalSec, r.TPS, smooth, string(cadJSON),
 		r.FPStatus, r.FPConfidence, r.FPDeclaredPct, r.FPMatchModel, r.FPMatchFamily, r.FPSprite, r.FPSeed, tokOK, r.FPVerdict,
 		string(samJSON), string(candJSON),
+		string(healthJSON), r.TotalInputTokens, r.TotalOutputTokens, r.TotalCachedTokens, r.CacheHitPct, r.CacheSpeedupPct,
 		r.PelicanMode, r.DrawPromptMode, r.DrawPromptTitle, r.Pelican2DSVG, r.Pelican2DTime, r.Pelican2DNodes, r.Pelican2DError, r.Pelican3DHTML, r.Pelican3DTime, r.Pelican3DError, r.CreatedAt)
 	return r, err
 }
@@ -397,11 +434,12 @@ func scanRecord(scanner interface {
 	var r Record
 	var think sql.NullFloat64
 	var smooth, tokOK int
-	var cadJSON, samJSON, candJSON string
+	var cadJSON, samJSON, candJSON, healthJSON string
 	err := scanner.Scan(&r.ID, &r.ChannelID, &r.ChannelName, &r.Brand, &r.CustomIcon, &r.Proto, &r.BaseURL, &r.DeclaredModel, &r.ExpectedModel, &r.ReturnedModel, &r.EffortUsed,
 		&r.TTFTText, &think, &r.ThinkDur, &r.OutDur, &r.TotalSec, &r.TPS, &smooth, &cadJSON,
 		&r.FPStatus, &r.FPConfidence, &r.FPDeclaredPct, &r.FPMatchModel, &r.FPMatchFamily, &r.FPSprite, &r.FPSeed, &tokOK, &r.FPVerdict,
 		&samJSON, &candJSON,
+		&healthJSON, &r.TotalInputTokens, &r.TotalOutputTokens, &r.TotalCachedTokens, &r.CacheHitPct, &r.CacheSpeedupPct,
 		&r.PelicanMode, &r.DrawPromptMode, &r.DrawPromptTitle, &r.Pelican2DSVG, &r.Pelican2DTime, &r.Pelican2DNodes, &r.Pelican2DError, &r.Pelican3DHTML, &r.Pelican3DTime, &r.Pelican3DError, &r.CreatedAt)
 	if err != nil {
 		return r, err
@@ -412,6 +450,10 @@ func scanRecord(scanner interface {
 	}
 	r.StreamSmooth = smooth == 1
 	r.TokenizerOK = tokOK == 1
+	_ = json.Unmarshal([]byte(healthJSON), &r.HealthChecks)
+	if r.HealthChecks == nil {
+		r.HealthChecks = []HealthCheckItem{}
+	}
 	_ = json.Unmarshal([]byte(cadJSON), &r.Cadence)
 	if r.Cadence == nil {
 		r.Cadence = []int{}
@@ -431,7 +473,7 @@ func (s *Store) ListRecords(limit int) ([]Record, error) {
 	if limit <= 0 {
 		limit = 200
 	}
-	rows, err := s.db.Query(`SELECT id,channel_id,channel_name,brand,custom_icon,proto,base_url,declared_model,expected_model,returned_model,effort_used,ttft_text,ttft_think,think_dur,out_dur,total_sec,tps,stream_smooth,cadence_json,fp_status,fp_confidence,fp_declared_pct,fp_match_model,fp_match_family,fp_sprite,fp_seed,tokenizer_ok,fp_verdict,samples_json,candidates_json,pelican_mode,draw_prompt_mode,draw_prompt_title,pelican_2d_svg,pelican_2d_time,pelican_2d_nodes,pelican_2d_error,pelican_3d_html,pelican_3d_time,pelican_3d_error,created_at FROM records ORDER BY created_at DESC LIMIT ?`, limit)
+	rows, err := s.db.Query(`SELECT `+recordColumns+` FROM records ORDER BY created_at DESC LIMIT ?`, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -449,7 +491,7 @@ func (s *Store) ListRecords(limit int) ([]Record, error) {
 }
 
 func (s *Store) GetRecord(id string) (*Record, error) {
-	row := s.db.QueryRow(`SELECT id,channel_id,channel_name,brand,custom_icon,proto,base_url,declared_model,expected_model,returned_model,effort_used,ttft_text,ttft_think,think_dur,out_dur,total_sec,tps,stream_smooth,cadence_json,fp_status,fp_confidence,fp_declared_pct,fp_match_model,fp_match_family,fp_sprite,fp_seed,tokenizer_ok,fp_verdict,samples_json,candidates_json,pelican_mode,draw_prompt_mode,draw_prompt_title,pelican_2d_svg,pelican_2d_time,pelican_2d_nodes,pelican_2d_error,pelican_3d_html,pelican_3d_time,pelican_3d_error,created_at FROM records WHERE id = ?`, id)
+	row := s.db.QueryRow(`SELECT `+recordColumns+` FROM records WHERE id = ?`, id)
 	r, err := scanRecord(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -466,17 +508,32 @@ func (s *Store) UpdateRecordDrawMeta(id, mode, title string) error {
 }
 
 func (s *Store) UpdateRecordPelican(id, kind, content string, dur float64, nodes int, errMsg string) (*Record, error) {
+	return s.UpdateRecordPelicanUsage(id, kind, content, dur, nodes, errMsg, 0, 0, 0)
+}
+
+const incrementTokens = `UPDATE records SET total_input_tokens=total_input_tokens+?, total_output_tokens=total_output_tokens+?, total_cached_tokens=total_cached_tokens+?`
+
+func (s *Store) AddRecordUsage(id string, input, output, cached int) error {
+	if input == 0 && output == 0 && cached == 0 {
+		return nil
+	}
+	_, err := s.db.Exec(incrementTokens+` WHERE id = ?`, input, output, cached, id)
+	return err
+}
+
+func (s *Store) UpdateRecordPelicanUsage(id, kind, content string, dur float64, nodes int, errMsg string, input, output, cached int) (*Record, error) {
+	const update = incrementTokens + `, `
 	var err error
 	switch kind {
 	case "2d":
 		_, err = s.db.Exec(
-			`UPDATE records SET pelican_2d_svg = ?, pelican_2d_time = ?, pelican_2d_nodes = ?, pelican_2d_error = ? WHERE id = ?`,
-			content, dur, nodes, errMsg, id,
+			update+`pelican_2d_svg = ?, pelican_2d_time = ?, pelican_2d_nodes = ?, pelican_2d_error = ? WHERE id = ?`,
+			input, output, cached, content, dur, nodes, errMsg, id,
 		)
 	case "3d":
 		_, err = s.db.Exec(
-			`UPDATE records SET pelican_3d_html = ?, pelican_3d_time = ?, pelican_3d_error = ? WHERE id = ?`,
-			content, dur, errMsg, id,
+			update+`pelican_3d_html = ?, pelican_3d_time = ?, pelican_3d_error = ? WHERE id = ?`,
+			input, output, cached, content, dur, errMsg, id,
 		)
 	default:
 		return nil, fmt.Errorf("unknown pelican kind: %s", kind)

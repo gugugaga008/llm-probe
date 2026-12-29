@@ -66,8 +66,11 @@ export const api = {
     customHeaders?: Record<string, string>;
   }) => req<ModelTestResult[]>('/api/channels/test-models', { method: 'POST', body: JSON.stringify(payload) }),
 
-  startAudit: (opts: AuditOptions) =>
-    req<{ runId: string }>('/api/audits', { method: 'POST', body: JSON.stringify(opts) }),
+  startAudit: ({ checkHealth = true, checkTools = false, ...opts }: AuditOptions) =>
+    req<{ runId: string }>('/api/audits', {
+      method: 'POST',
+      body: JSON.stringify({ ...opts, checkHealth, checkTools }),
+    }),
   cancelAudit: (runId: string) =>
     req<{ ok: boolean }>(`/api/audits/${runId}/cancel`, { method: 'POST' }),
 
