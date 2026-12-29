@@ -15,6 +15,7 @@ web/*.tsbuildinfo
 
 # Local runtime data, databases & logs
 ModelLens-Data/
+qa-recordings/
 *.db
 *.db-wal
 *.db-shm

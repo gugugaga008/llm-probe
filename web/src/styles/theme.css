@@ -477,14 +477,15 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .sec-title { font-size: 0.82rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--ink-3); display: inline-flex; align-items: center; gap: 10px; }
 
 .ch-chip {
-  display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 10px;
+  display: inline-flex; align-items: center; gap: 7px; min-height: 32px; max-width: 100%; padding: 0 10px;
+  overflow-wrap: anywhere;
   border-radius: 7px; border: 1px solid var(--line-2); background: var(--bg);
   font-size: 0.81rem; transition: all var(--t-fast) var(--ease); cursor: pointer;
 }
 .ch-chip.active { border-color: var(--ink); background: var(--bg-subtle); font-weight: 600; }
 .ch-chip:not(.active) { opacity: 0.45; border-style: dashed; }
 
-.bench-wrap { overflow-x: auto; }
+.bench-wrap { max-width: 100%; overflow-x: auto; }
 .bench-table { width: 100%; border-collapse: collapse; }
 .bench-table thead th {
   text-align: left; font-size: 0.73rem; font-weight: 600; color: var(--ink-3);
@@ -495,6 +496,16 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .b-row:hover { background: var(--bg-subtle); }
 .b-row td { padding: var(--row-py) 14px var(--row-py) 0; vertical-align: middle; }
 .b-row td:last-child { text-align: right; padding-right: 0; }
+
+.compare-scroll { width: 100%; overscroll-behavior-x: contain; }
+.compare-scroll td:first-child { min-width: 10rem; max-width: 16rem; overflow-wrap: anywhere; }
+.compare-scroll .wf-wrap { min-width: clamp(140px, 16vw, 210px); }
+@media (max-width: 1100px) {
+  .compare-scroll :is(th, td):not(:last-child) { padding-right: 8px; }
+  .compare-scroll .cand-fam, .compare-scroll .status-dual { white-space: normal; }
+  .compare-scroll .cand-fam { min-width: 6em; }
+  .compare-scroll .status-dual { min-width: 6.5em; }
+}
 
 .sp-fast { color: var(--ok); }
 .sp-mid  { color: var(--warn); }
@@ -518,6 +529,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .sp-b { width: 2px; border-radius: 1px; }
 
 .gallery { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--gap); margin-top: 14px; }
+.gallery .exhibit { min-width: 0; overflow-wrap: anywhere; }
 @media (max-width: 980px) { .gallery { grid-template-columns: repeat(2, 1fr); } }
 @media (max-width: 680px) { .gallery { grid-template-columns: 1fr; } }
 

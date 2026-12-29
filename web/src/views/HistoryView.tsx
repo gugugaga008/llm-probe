@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import type { AuditRecord } from '../types';
 import { EFFORT_LABELS, PROTO_INFO } from '../types';
-import { verdictLabels } from '../utils/audit';
+import { formatTps, verdictLabel } from '../utils/audit';
 import { formatTimeShort, getAuthPct, tierTextCls, tpsTier, ttftTier } from '../utils/smartPaste';
 import { BrandIcon } from '../components/Icons';
 
@@ -77,7 +77,7 @@ export function HistoryView({ records, onOpenReport, onClearAll }: HistoryViewPr
                       </span>
                       <span style={{ color: 'var(--ink-4)', margin: '0 5px' }}>/</span>
                       <span className={tierTextCls(tpsTier(r.tps))} style={{ fontWeight: 600 }}>
-                        {Math.round(r.tps)} t/s
+                        {formatTps(r)}
                       </span>
                     </td>
                     <td className={`mono nowrap ${r.fpStatus === 'ok' ? 'sp-fast' : r.fpStatus === 'bad' ? 'sp-slow' : ''}`} style={{ fontWeight: 700 }}>
@@ -93,7 +93,7 @@ export function HistoryView({ records, onOpenReport, onClearAll }: HistoryViewPr
                     <td>
                       <span className={`status-dual ${r.fpStatus}`}>
                         <span className="s-dot" />
-                        {verdictLabels[r.fpStatus]}
+                        {verdictLabel(r)}
                       </span>
                     </td>
                   </tr>

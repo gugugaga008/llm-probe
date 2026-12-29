@@ -269,7 +269,7 @@ func (rn *Runner) execute(ctx context.Context, ar *activeRun, ch store.Channel, 
 		rec.HealthChecks = append(rec.HealthChecks, item)
 		ar.emit("health_item", item)
 	}
-	if speedErr != nil && req.FPRounds == 0 {
+	if speedErr != nil && (req.FPRounds == 0 || errors.Is(speedErr, probe.ErrEmptySpeedResult)) {
 		ar.emit("error", map[string]any{"error": speedErr.Error()})
 		return
 	}

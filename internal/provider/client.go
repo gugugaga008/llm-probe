@@ -17,6 +17,8 @@ import (
 	"modellens/internal/logger"
 )
 
+var ErrEmptyStream = errors.New("provider returned an empty stream")
+
 // Client dispatches direct HTTP requests to any supported protocol.
 type Client struct {
 	HTTP        *http.Client
@@ -101,7 +103,7 @@ func (c *Client) StreamChat(ctx context.Context, cfg ChannelConfig, req ChatRequ
 	}
 	meta := map[string]any{
 		"proto":    cfg.Proto,
-		"endpoint": endpoint,
+		"endpoint": logger.Redact(endpoint, cfg.APIKey),
 		"model":    req.Model,
 		"status":   res.StatusCode,
 		"ms":       durMs,
@@ -111,8 +113,9 @@ func (c *Client) StreamChat(ctx context.Context, cfg ChannelConfig, req ChatRequ
 		if ctx.Err() != nil && strings.Contains(err.Error(), "context canceled") {
 			c.Logger.Info("http", fmt.Sprintf("请求已取消/早停 %s (%dms)", req.Model, durMs), meta)
 		} else {
-			meta["error"] = err.Error()
-			c.Logger.Error("http", fmt.Sprintf("请求失败 %s: %v", req.Model, err), meta)
+			message := logger.Redact(err.Error(), cfg.APIKey)
+			meta["error"] = message
+			c.Logger.Error("http", fmt.Sprintf("请求失败 %s: %s", req.Model, message), meta)
 		}
 	} else {
 		c.Logger.Info("http", fmt.Sprintf("HTTP %d %s (%dms)", res.StatusCode, req.Model, durMs), meta)
@@ -204,9 +207,9 @@ func (client *Client) sendChat(ctx context.Context, cfg ChannelConfig, req ChatR
 	if frameErr != nil {
 		err = frameErr
 	}
-	if err == nil && res.Text == "" && res.ThinkingText == "" && len(res.ToolCalls) == 0 {
+	if err == nil && res.Text == "" && res.ThinkingText == "" && len(res.ToolCalls) == 0 && res.Usage.OutputTokens <= 0 {
 		res.InvalidFrame = true
-		err = errors.New("provider returned an empty stream")
+		err = ErrEmptyStream
 	}
 	if onEvent != nil {
 		onEvent(StreamEvent{Done: res.SawDone, StatusCode: res.StatusCode, At: time.Now()})

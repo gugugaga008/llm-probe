@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
 import type { AdvancedRun, AdvancedTestItem, AdvancedTestKey, Channel, ContextLenOption, Effort } from '../types';
 import { EFFORT_LABELS } from '../types';
@@ -11,6 +11,11 @@ const TESTS: { key: AdvancedTestKey; name: string; description: string }[] = [
 ];
 const CONTEXTS: ContextLenOption[] = ['4k', '16k', '32k', '64k', '128k'];
 const statusLabel: Record<string, string> = { waiting: '等待', running: '测试中', ok: '正常', warn: '留意', bad: '异常', skipped: '已跳过' };
+
+function resultStatus(item: AdvancedTestItem) {
+  if (item.scorePct < 0) return { status: 'bad', label: '请求失败' };
+  return { status: item.status, label: statusLabel[item.status] };
+}
 
 interface AdvancedViewProps { channels: Channel[]; initialChannelId: string; initialModel: string; notify: (msg: string, type?: 'ok' | 'warn' | 'info') => void; }
 
@@ -34,12 +39,6 @@ export function AdvancedView({ channels, initialChannelId, initialModel, notify 
   const loadHistory = async () => { try { setHistory(await api.listAdvancedRuns()); } catch { /* optional endpoint */ } };
   useEffect(() => { void loadHistory(); return () => sourceRef.current?.close(); }, []);
   useEffect(() => { if (selectedChannel && !selectedChannel.models.includes(model)) setModel(selectedChannel.models[0] || ''); }, [selectedChannel, model]);
-
-  const statuses = useMemo(() => selectedTests.reduce<Record<string, string>>((acc, key) => {
-    const item = liveItems[key];
-    acc[key] = item === 'running' ? 'running' : item && item !== 'waiting' ? item.status : running ? 'waiting' : 'waiting';
-    return acc;
-  }, {}), [selectedTests, liveItems, running]);
 
   const toggleTest = (key: AdvancedTestKey) => setSelectedTests((prev) => prev.includes(key) ? prev.filter((x) => x !== key) : [...prev, key]);
   const start = async () => {
@@ -76,8 +75,33 @@ export function AdvancedView({ channels, initialChannelId, initialModel, notify 
       <div className="advanced-tests-grid">{TESTS.map((test) => { const checked = selectedTests.includes(test.key); return <div key={test.key} className={`advanced-test-card ${checked ? 'selected' : ''}`}><button type="button" className="advanced-test-main" onClick={() => toggleTest(test.key)}><span className={`advanced-check ${checked ? 'checked' : ''}`}>{checked ? '✓' : ''}</span><span><strong>{test.name}</strong><small>{test.description}</small></span></button>{test.key === 'multi_needle' && <div className="advanced-context"><span>上下文</span><div className="seg">{CONTEXTS.map((value) => <button key={value} className={`seg-b ${contextLen === value ? 'active' : ''}`} onClick={() => setContextLen(value)}>{value.toUpperCase()}</button>)}</div></div>}</div>; })}</div>
       <div className="advanced-actions"><span className="advanced-selection">已选 {selectedTests.length} / 4 · {stage || '准备就绪'}</span><div><button className="btn-quiet" onClick={() => setSelectedTests([])} disabled={running}>清空选择</button>{running && <button className="btn-line" onClick={() => void cancel()}>取消</button>}<button className="btn-cta" disabled={running || !channelId || !model || selectedTests.length === 0} onClick={() => void start()}>开始专项测试 →</button></div></div>
     </section>
-    {running && <div className="advanced-progress">{selectedTests.map((key) => <span key={key} className={`advanced-live ${statuses[key]}`}><i className="s-dot" />{TESTS.find((test) => test.key === key)?.name} · {statusLabel[statuses[key]]}</span>)}</div>}
-    {items.length > 0 && <section className="advanced-results"><div className="board-head"><div className="board-title"><strong>专项结果</strong><span>{run ? new Date(run.createdAt).toLocaleString() : '实时结果'}</span></div></div><div className="check-board">{items.map((item) => <div key={item.key} className={`advanced-result ${expanded === item.key ? 'open' : ''}`}><button className="advanced-result-row" onClick={() => setExpanded(expanded === item.key ? null : item.key)}><span className={`status-dual ${item.status}`}><span className="s-dot" />{statusLabel[item.status] || item.status}</span><strong>{item.name}</strong><span className="advanced-summary">{item.summary}</span><span className="mono advanced-score">{item.scorePct}% {item.secondaryMetric || ''}</span><span>⌄</span></button>{expanded === item.key && <div className="advanced-detail"><p>{item.detail}</p>{item.subChecks && <div className="advanced-subchecks">{item.subChecks.map((check) => <span key={check.label} className={`advanced-pill ${check.passed ? 'pass' : 'fail'}`}>{check.passed ? '✓' : '×'} {check.label}{check.detail ? ` · ${check.detail}` : ''}</span>)}</div>}<button className={`disclosure-btn ${rawOpen[item.key] ? 'open' : ''}`} onClick={() => setRawOpen((prev) => ({ ...prev, [item.key]: !prev[item.key] }))}>查看技术记录</button>{rawOpen[item.key] && <pre className="code-pre">{item.raw}</pre>}</div>}</div>)}</div></section>}
+    {running && <div className="advanced-progress">{selectedTests.map((key) => {
+      const item = liveItems[key] ?? 'waiting';
+      const { status, label } = typeof item === 'string' ? { status: item, label: statusLabel[item] } : resultStatus(item);
+      return <span key={key} className={`advanced-live ${status}`}><i className="s-dot" />{TESTS.find((test) => test.key === key)?.name} · {label}</span>;
+    })}</div>}
+    {items.length > 0 && <section className="advanced-results">
+      <div className="board-head"><div className="board-title"><strong>专项结果</strong><span>{run ? new Date(run.createdAt).toLocaleString() : '实时结果'}</span></div></div>
+      <div className="check-board">{items.map((item) => {
+        const { status, label } = resultStatus(item);
+        const open = expanded === item.key;
+        return <div key={item.key} className={`advanced-result ${open ? 'open' : ''}`}>
+          <button className="advanced-result-row" onClick={() => setExpanded(open ? null : item.key)}>
+            <span className={`status-dual ${status}`}><span className="s-dot" />{label}</span>
+            <strong>{item.name}</strong>
+            <span className="advanced-summary">{item.summary}</span>
+            <span className="mono advanced-score">{item.scorePct < 0 ? '--' : <>{item.scorePct}% {item.secondaryMetric}</>}</span>
+            <span>⌄</span>
+          </button>
+          {open && <div className="advanced-detail">
+            <p>{item.detail}</p>
+            {item.subChecks && <div className="advanced-subchecks">{item.subChecks.map((check) => <span key={check.label} className={`advanced-pill ${check.passed ? 'pass' : 'fail'}`}>{check.passed ? '✓' : '×'} {check.label}{check.detail ? ` · ${check.detail}` : ''}</span>)}</div>}
+            <button className={`disclosure-btn ${rawOpen[item.key] ? 'open' : ''}`} onClick={() => setRawOpen((prev) => ({ ...prev, [item.key]: !prev[item.key] }))}>查看技术记录</button>
+            {rawOpen[item.key] && <pre className="code-pre">{item.raw}</pre>}
+          </div>}
+        </div>;
+      })}</div>
+    </section>}
     <section className="advanced-history"><div className="board-head"><div className="board-title"><strong>历史专项测试</strong><span>{history.length} 条</span></div></div>{history.length === 0 ? <div className="empty-state">暂无专项测试记录</div> : <div className="cand-board">{history.map((item) => <div className="cand-row advanced-history-row" key={item.id} onClick={() => void openPast(item.id)}><div><strong>{item.channelName}</strong><span className="tag-m">{item.model}</span></div><span>{item.items.length} 项 · {item.contextLen}</span><span className="mono">{new Date(item.createdAt).toLocaleString()}</span><button className="btn-danger-quiet" onClick={(event) => { event.stopPropagation(); void deletePast(item.id); }}>删除</button></div>)}</div>}</section>
   </div>;
 }

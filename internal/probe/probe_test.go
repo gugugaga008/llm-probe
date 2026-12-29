@@ -2,14 +2,76 @@ package probe
 
 import (
 	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	lmfpd "github.com/Ikaleio/dubias/sdk/go"
 	"modellens/internal/provider"
 )
+
+func TestRunSpeedWithoutVisibleText(t *testing.T) {
+	for _, test := range []struct {
+		name, delta string
+		output      int
+	}{
+		{"hidden reasoning", `{}`, 2048},
+		{"streamed reasoning", `{"reasoning_content":"thinking"}`, 2048},
+		{"whitespace", `{"content":"  "}`, 2048},
+		{"no output", `{}`, 0},
+		{"whitespace without usage", `{"content":"  "}`, 0},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				var body struct {
+					Limit int `json:"max_tokens"`
+				}
+				if err := json.NewDecoder(request.Body).Decode(&body); err != nil || body.Limit != 2048 {
+					t.Errorf("limit=%d err=%v", body.Limit, err)
+				}
+				writer.Header().Set("Content-Type", "text/event-stream")
+				fmt.Fprintf(writer, `data: {"choices":[{"delta":%s,"finish_reason":"length"}],"usage":{"completion_tokens":%d,"completion_tokens_details":{"reasoning_tokens":%d}}}`+"\n\ndata: [DONE]\n\n", test.delta, test.output, test.output)
+			}))
+			defer server.Close()
+			cfg := provider.ChannelConfig{Proto: provider.ProtoOpenAI, BaseURL: server.URL}
+			result, err := RunSpeed(t.Context(), provider.NewClient(), cfg, "test", "high", 1, nil)
+			if test.output == 0 {
+				if !errors.Is(err, ErrEmptySpeedResult) || !strings.Contains(err.Error(), "无法计算回复速度") {
+					t.Fatalf("expected empty response error, got %v", err)
+				}
+				return
+			}
+			want := round2(float64(test.output) / math.Max(result.LastCall.Duration.Seconds(), 0.001))
+			if err != nil || result.TPS != want || result.OutDur != 0 || result.LastCall.InvalidFrame {
+				t.Fatalf("result=%+v want TPS=%v err=%v", result, want, err)
+			}
+		})
+	}
+}
+
+func TestFingerprintFallback(t *testing.T) {
+	analysis := &lmfpd.Analysis{Evidence: lmfpd.Evidence{Label: "Not enough valid samples"}}
+	for _, test := range []struct {
+		analysis *lmfpd.Analysis
+		err      error
+	}{
+		{analysis, nil},
+		{nil, errors.New("Scoring failed")},
+	} {
+		var result FingerprintResult
+		if result.acceptAnalysis(test.analysis, test.err, "test") || result.Status != "warn" || result.Verdict != "有效样本不足，暂无法判定" {
+			t.Fatalf("unexpected verdict: %+v", result)
+		}
+	}
+}
 
 func TestExtractAndSanitizeSVG(t *testing.T) {
 	raw := "Here is your drawing:\n```svg\n<svg viewBox=\"0 0 100 100\" onload=\"alert(1)\"><script>evil()</script><circle cx=\"50\" cy=\"50\" r=\"20\" onclick=\"bad()\"/><path d=\"M0 0 L10 10\"/></svg>\n```"

@@ -1,11 +1,23 @@
 import type { AuditRecord, HealthCheckItem } from '../types';
 
-export const verdictLabels: Record<AuditRecord['fpStatus'], string> = {
+const verdictLabels: Record<AuditRecord['fpStatus'], string> = {
   ok: '与宣称一致',
   bad: '模型不匹配',
   warn: '暂无法判定',
   skipped: '未检测指纹',
 };
+
+export function verdictLabel({ fpVerdict, fpStatus }: AuditRecord) {
+  if (/\u771f\u8eab\u4e00\u81f4/.test(fpVerdict)) return verdictLabels.ok;
+  if (/\u7591\u4f3c\u5957\u58f3/.test(fpVerdict)) return verdictLabels.bad;
+  if (fpVerdict === '有效样本不足，暂无法判定') return fpVerdict;
+  if (/not enough valid samples/i.test(fpVerdict)) return '有效样本不足，暂无法判定';
+  return verdictLabels[fpStatus];
+}
+
+export function formatTps({ tps, totalSec }: AuditRecord) {
+  return tps === 0 && totalSec > 0 ? '未测出' : `${Math.round(tps)} t/s`;
+}
 
 const checkNames = new Map([
   ['protocol', '接口规范'],

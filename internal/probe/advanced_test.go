@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"modellens/internal/logger"
 	"modellens/internal/provider"
@@ -20,7 +21,6 @@ import (
 type advancedMock struct {
 	proto string
 	bad   bool
-	call  int
 	rows  []mockRow
 }
 
@@ -61,15 +61,8 @@ func (m *advancedMock) prompt(body map[string]any) string {
 }
 
 func (m *advancedMock) reply(prompt string) (string, int) {
-	defer func() { m.call++ }()
 	if m.bad {
 		return "not a valid answer", 1
-	}
-	if prompt == "" {
-		return "ok", 10
-	}
-	if m.call < len(tokenTexts) && !strings.Contains(prompt, "Read the six device notices") && !strings.HasPrefix(prompt, "Write exactly") && !strings.HasPrefix(prompt, "Create a JSON array") && !strings.HasPrefix(prompt, "Discount only category") && !strings.HasPrefix(prompt, "Remove all products") {
-		return "ok", [...]int{10, 49, 60, 19, 26, 25}[m.call]
 	}
 	if index := slicesIndex(tokenTexts, prompt); index >= 0 {
 		counts := [...]int{10, 49, 60, 19, 26, 25}
@@ -149,8 +142,9 @@ func (m *advancedMock) reply(prompt string) (string, int) {
 		}
 		for index := range m.rows {
 			if m.rows[index].Category == category {
-				price, _ := strconv.ParseFloat(m.rows[index].Price, 64)
-				m.rows[index].Price = fmt.Sprintf("%.2f", price*float64(100-discount)/100)
+				cents, _ := strconv.Atoi(strings.Replace(m.rows[index].Price, ".", "", 1))
+				discounted := (cents*(100-discount) + 50) / 100
+				m.rows[index].Price = fmt.Sprintf("%d.%02d", discounted/100, discounted%100)
 			}
 		}
 		return rowsJSON(m.rows, true), 1
@@ -224,67 +218,125 @@ func newAdvancedMock(t *testing.T, proto string, bad bool) (*httptest.Server, *p
 	return server, client, provider.ChannelConfig{Proto: proto, BaseURL: server.URL, TimeoutSec: 10}, func() { _ = log.Close() }
 }
 
+var advancedCases = []struct {
+	name, proto string
+	run         func(context.Context, *provider.Client, provider.ChannelConfig) store.AdvancedTestItem
+}{
+	{"tokenizer", provider.ProtoOpenAI, func(ctx context.Context, client *provider.Client, cfg provider.ChannelConfig) store.AdvancedTestItem {
+		return RunTokenizerFingerprint(ctx, client, cfg, "test")
+	}},
+	{"multi_needle", provider.ProtoResponses, func(ctx context.Context, client *provider.Client, cfg provider.ChannelConfig) store.AdvancedTestItem {
+		return RunMultiNeedle(ctx, client, cfg, "test", "off", "4k")
+	}},
+	{"ifbench", provider.ProtoAnthropic, func(ctx context.Context, client *provider.Client, cfg provider.ChannelConfig) store.AdvancedTestItem {
+		return RunIFBench(ctx, client, cfg, "test", "off")
+	}},
+	{"multi_if", provider.ProtoOpenAI, func(ctx context.Context, client *provider.Client, cfg provider.ChannelConfig) store.AdvancedTestItem {
+		return RunMultiIF(ctx, client, cfg, "test", "off")
+	}},
+}
+
 func TestAdvancedProbesPassAcrossProtocols(t *testing.T) {
-	ctx := context.Background()
-	cases := []struct {
-		name, proto string
-		run         func(context.Context, *provider.Client, provider.ChannelConfig) store.AdvancedTestItem
-	}{
-		{"tokenizer", provider.ProtoOpenAI, func(ctx context.Context, c *provider.Client, cfg provider.ChannelConfig) store.AdvancedTestItem {
-			return RunTokenizerFingerprint(ctx, c, cfg, "test")
-		}},
-		{"multi_needle", provider.ProtoResponses, func(ctx context.Context, c *provider.Client, cfg provider.ChannelConfig) store.AdvancedTestItem {
-			return RunMultiNeedle(ctx, c, cfg, "test", "off", "4k")
-		}},
-		{"ifbench", provider.ProtoAnthropic, func(ctx context.Context, c *provider.Client, cfg provider.ChannelConfig) store.AdvancedTestItem {
-			return RunIFBench(ctx, c, cfg, "test", "off")
-		}},
-		{"multi_if", provider.ProtoOpenAI, func(ctx context.Context, c *provider.Client, cfg provider.ChannelConfig) store.AdvancedTestItem {
-			return RunMultiIF(ctx, c, cfg, "test", "off")
-		}},
-	}
-	for _, tc := range cases {
+	for _, tc := range advancedCases {
 		t.Run(tc.name, func(t *testing.T) {
 			server, client, cfg, closeLog := newAdvancedMock(t, tc.proto, false)
 			defer server.Close()
 			defer closeLog()
-			result := tc.run(ctx, client, cfg)
+			result := tc.run(t.Context(), client, cfg)
 			if result.Status != "ok" {
 				t.Fatalf("result status=%q score=%.2f summary=%s", result.Status, result.ScorePct, result.Summary)
+			}
+			if tc.name == "tokenizer" {
+				var raw struct {
+					Texts    []string
+					Overhead int
+					Deltas   [5]int
+				}
+				if err := json.Unmarshal([]byte(result.Raw), &raw); err != nil || len(raw.Texts) != 6 || raw.Texts[0] != "a" || raw.Overhead != 9 || raw.Deltas != [5]int{40, 51, 10, 17, 16} {
+					t.Fatalf("unexpected baseline or token counts: %+v err=%v", raw, err)
+				}
 			}
 		})
 	}
 }
 
 func TestAdvancedProbesMismatchCases(t *testing.T) {
-	ctx := context.Background()
-	runs := []struct {
-		name, proto string
-		run         func(context.Context, *provider.Client, provider.ChannelConfig) store.AdvancedTestItem
-	}{
-		{"tokenizer", provider.ProtoOpenAI, func(ctx context.Context, c *provider.Client, cfg provider.ChannelConfig) store.AdvancedTestItem {
-			return RunTokenizerFingerprint(ctx, c, cfg, "test")
-		}},
-		{"multi_needle", provider.ProtoResponses, func(ctx context.Context, c *provider.Client, cfg provider.ChannelConfig) store.AdvancedTestItem {
-			return RunMultiNeedle(ctx, c, cfg, "test", "off", "4k")
-		}},
-		{"ifbench", provider.ProtoAnthropic, func(ctx context.Context, c *provider.Client, cfg provider.ChannelConfig) store.AdvancedTestItem {
-			return RunIFBench(ctx, c, cfg, "test", "off")
-		}},
-		{"multi_if", provider.ProtoOpenAI, func(ctx context.Context, c *provider.Client, cfg provider.ChannelConfig) store.AdvancedTestItem {
-			return RunMultiIF(ctx, c, cfg, "test", "off")
-		}},
-	}
-	for _, tc := range runs {
+	for _, tc := range advancedCases {
 		t.Run(tc.name, func(t *testing.T) {
 			server, client, cfg, closeLog := newAdvancedMock(t, tc.proto, true)
 			defer server.Close()
 			defer closeLog()
-			result := tc.run(ctx, client, cfg)
-			if result.Status == "ok" || result.ScorePct >= 100 {
+			result := tc.run(t.Context(), client, cfg)
+			if result.Status == "ok" || result.ScorePct < 0 || result.ScorePct >= 100 {
 				t.Fatalf("mismatch unexpectedly passed: %+v", result)
 			}
 		})
+	}
+}
+
+func TestAdvancedHTTPFailure(t *testing.T) {
+	const message = "The chat messages is required"
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		http.Error(writer, message, http.StatusBadRequest)
+	}))
+	defer server.Close()
+	for _, tc := range advancedCases {
+		t.Run(tc.name, func(t *testing.T) {
+			result := tc.run(t.Context(), provider.NewClient(), provider.ChannelConfig{Proto: tc.proto, BaseURL: server.URL})
+			if result.Status != "bad" || result.ScorePct != -1 || !strings.Contains(result.Summary, "请求失败") || strings.Contains(result.Summary, message) || !strings.Contains(result.Raw, "HTTP 400") || !strings.Contains(result.Raw, message) {
+				t.Fatalf("unexpected HTTP failure: %+v", result)
+			}
+		})
+	}
+}
+
+func TestAdvancedHTTPFailureRedactsCredentials(t *testing.T) {
+	const apiKey = "opaque.channel+credential"
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		key := strings.TrimPrefix(request.Header.Get("Authorization"), "Bearer ")
+		http.Error(writer, "rejected "+key+" at /retry?token=retry-secret", http.StatusUnauthorized)
+	}))
+	defer server.Close()
+	log, err := logger.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer log.Close()
+	client := provider.NewClient()
+	client.Logger = log
+	cfg := provider.ChannelConfig{Proto: provider.ProtoOpenAI, BaseURL: server.URL, ChatPath: "/chat?key=query-secret&api_key=other-secret", APIKey: apiKey}
+	result := RunTokenizerFingerprint(t.Context(), client, cfg, "test")
+	if !strings.Contains(result.Raw, "HTTP 401") || !strings.Contains(result.Raw, "rejected ****") {
+		t.Fatalf("unexpected error evidence: %s", result.Raw)
+	}
+	for _, secret := range []string{apiKey, "query-secret", "other-secret", "retry-secret"} {
+		if strings.Contains(result.Raw, secret) || len(log.Query("", "http", secret, 1)) != 0 {
+			t.Fatalf("credential leaked in evidence or HTTP logs: %s", result.Raw)
+		}
+	}
+}
+
+func TestAdvancedNetworkFailureTimeoutAndCancellation(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		panic(http.ErrAbortHandler)
+	}))
+	defer server.Close()
+	client := provider.NewClient()
+	cfg := provider.ChannelConfig{Proto: provider.ProtoOpenAI, BaseURL: server.URL}
+	result := RunTokenizerFingerprint(t.Context(), client, cfg, "test")
+	if result.Status != "bad" || result.ScorePct != -1 || !strings.Contains(result.Summary, "请求失败") || result.Raw == "" {
+		t.Fatalf("unexpected connection failure: %+v", result)
+	}
+	expired, cancelTimeout := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+	defer cancelTimeout()
+	result = RunTokenizerFingerprint(expired, client, cfg, "test")
+	if result.Status != "bad" || result.ScorePct != -1 || !strings.Contains(result.Summary, "超时") || !strings.Contains(result.Raw, "deadline exceeded") {
+		t.Fatalf("unexpected timeout: %+v", result)
+	}
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if result := RunTokenizerFingerprint(canceled, client, cfg, "test"); result.Status != "skipped" {
+		t.Fatalf("unexpected cancellation: %+v", result)
 	}
 }
 

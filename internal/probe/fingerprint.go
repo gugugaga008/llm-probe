@@ -264,6 +264,16 @@ type FingerprintResult struct {
 	ReturnedModel string                       `json:"returnedModel"`
 }
 
+func (out *FingerprintResult) acceptAnalysis(analysis *lmfpd.Analysis, err error, declaredModel string) bool {
+	if err == nil && analysis != nil && len(analysis.Results) > 0 {
+		return true
+	}
+	out.Status = "warn"
+	out.Verdict = "有效样本不足，暂无法判定"
+	out.MatchModel = declaredModel
+	return false
+}
+
 func inferSprite(family, modelID string) string {
 	s := strings.ToLower(family + " " + modelID)
 	switch {
@@ -621,7 +631,6 @@ func RunFingerprint(
 		Samples:       samples,
 		Candidates:    []store.FingerprintCandidate{},
 		ReturnedModel: firstReturnedModel,
-		Verdict:       "样本不足",
 	}
 
 	detector, err := fm.EnsureLoaded(ctx)
@@ -634,36 +643,31 @@ func RunFingerprint(
 	}
 
 	analysis, err := detector.Analyze(outputs, false)
-	if err != nil {
-		out.Status = "warn"
-		out.Verdict = "评分失败"
-		out.MatchModel = declaredModel
+	if !out.acceptAnalysis(analysis, err, declaredModel) {
 		return out, nil
 	}
 
-	if len(analysis.Results) > 0 {
-		fm.setModelCount(len(analysis.Results))
-		fm.mu.Lock()
-		if len(fm.models) == 0 {
-			list := make([]RefModel, 0, len(analysis.Results))
-			for _, r := range analysis.Results {
-				list = append(list, RefModel{
-					ID:          r.Model,
-					DisplayName: r.DisplayName,
-					Family:      r.Family,
-					FamilyName:  r.FamilyName,
-				})
-			}
-			sort.Slice(list, func(i, j int) bool {
-				if list[i].FamilyName != list[j].FamilyName {
-					return list[i].FamilyName < list[j].FamilyName
-				}
-				return list[i].ID < list[j].ID
+	fm.setModelCount(len(analysis.Results))
+	fm.mu.Lock()
+	if len(fm.models) == 0 {
+		list := make([]RefModel, 0, len(analysis.Results))
+		for _, result := range analysis.Results {
+			list = append(list, RefModel{
+				ID:          result.Model,
+				DisplayName: result.DisplayName,
+				Family:      result.Family,
+				FamilyName:  result.FamilyName,
 			})
-			fm.models = list
 		}
-		fm.mu.Unlock()
+		sort.Slice(list, func(left, right int) bool {
+			if list[left].FamilyName != list[right].FamilyName {
+				return list[left].FamilyName < list[right].FamilyName
+			}
+			return list[left].ID < list[right].ID
+		})
+		fm.models = list
 	}
+	fm.mu.Unlock()
 
 	for _, r := range analysis.Results {
 		pct := 0.0
@@ -678,16 +682,6 @@ func RunFingerprint(
 			Family: r.FamilyName,
 			Pct:    pct,
 		})
-	}
-
-	if len(out.Candidates) == 0 {
-		out.Status = "warn"
-		out.Verdict = analysis.Evidence.Label
-		if out.Verdict == "" {
-			out.Verdict = "无法评分"
-		}
-		out.MatchModel = declaredModel
-		return out, nil
 	}
 
 	top := out.Candidates[0]

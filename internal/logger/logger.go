@@ -42,15 +42,26 @@ type Logger struct {
 }
 
 var (
+	queryValueRe = regexp.MustCompile(`[?&][^?&=#\s"]+=[^&#\s"]+`)
 	secretKeyRe  = regexp.MustCompile(`(?i)\b(sk-(?:ant-|proj-)?[A-Za-z0-9_-]{12,}|AIza[0-9A-Za-z_-]{16,}|cr_[A-Za-z0-9_-]{12,}|gsk_[A-Za-z0-9_-]{12,}|xai-[A-Za-z0-9_-]{12,})\b`)
 	bearerAuthRe = regexp.MustCompile(`(?i)(Bearer\s+)([^\s"',;]+)`)
 )
 
 // Redact masks API keys and bearer tokens so logs never leak sensitive credentials.
-func Redact(s string) string {
+func Redact(s string, secrets ...string) string {
 	if s == "" {
 		return s
 	}
+	for _, secret := range secrets {
+		if secret = strings.TrimSpace(secret); secret != "" {
+			s = strings.ReplaceAll(s, secret, "****")
+		}
+	}
+	s = queryValueRe.ReplaceAllStringFunc(s, func(param string) string {
+		name, value, _ := strings.Cut(param, "=")
+		suffix := value[len(strings.TrimRight(value, `)':,`)):]
+		return name + "=****" + suffix
+	})
 	s = secretKeyRe.ReplaceAllStringFunc(s, func(m string) string {
 		if len(m) <= 10 {
 			return "****"
@@ -88,7 +99,7 @@ func redactMeta(meta map[string]any) map[string]any {
 		lowK := strings.ToLower(k)
 		if strings.Contains(lowK, "apikey") || strings.Contains(lowK, "api_key") || lowK == "authorization" || lowK == "secret" {
 			if s, ok := v.(string); ok && s != "" {
-				out[k] = Redact(s)
+				out[k] = "****"
 				continue
 			}
 		}

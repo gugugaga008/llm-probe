@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import type { AuditRecord, AuditStage, DrawingProgress, Effort, HealthCheckItem, ThemeMode } from '../types';
 import { EFFORT_LABELS, PROTO_INFO } from '../types';
-import { checkName, checkStatus, healthSummary, mergeChecks, verdictLabels } from '../utils/audit';
+import { checkName, checkStatus, formatTps, healthSummary, mergeChecks, verdictLabel } from '../utils/audit';
 import { formatTimeShort, getAuthPct, tierBarCol, tierTextCls, tpsTier, ttftTier } from '../utils/smartPaste';
 import { BrandIcon, FingerprintMosaicCanvas, PixelBrandCanvas, inferModelBrand, normalizeSvgForDisplay } from '../components/Icons';
 import { DrawingWaitStage } from '../components/DrawingWaitStage';
@@ -163,7 +163,7 @@ export function ReportView({
         </div>
         <div className="rm-cell">
           <div className="rm-lbl">吐字吞吐与流式</div>
-          <div className={`rm-val ${tierTextCls(tTps)}`}>{Math.round(record.tps)} t/s</div>
+          <div className={`rm-val ${tierTextCls(tTps)}`}>{formatTps(record)}</div>
           <div className="rm-sub">
             <span className="spark">
               {(record.cadence || []).map((h, i) => (
@@ -204,7 +204,7 @@ export function ReportView({
           <div className="rm-val" style={{ fontSize: '1.25rem', marginTop: 10 }}>
             <span className={`status-dual ${record.fpStatus}`}>
               <span className="s-dot" />
-              {verdictLabels[record.fpStatus]}
+              {verdictLabel(record)}
             </span>
           </div>
           {checks.length ? (

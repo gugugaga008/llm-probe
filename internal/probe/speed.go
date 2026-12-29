@@ -2,7 +2,9 @@ package probe
 
 import (
 	"context"
+	"errors"
 	"math"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -10,6 +12,8 @@ import (
 )
 
 const speedPrompt = "请用清晰的中文简要解释 HTTP/2 多路复用相比 HTTP/1.1 队头阻塞的核心改进，控制在 180 至 220 字左右，不要使用列表编号，直接输出连贯段落。"
+
+var ErrEmptySpeedResult = errors.New("未收到有效正文或输出词元计数，无法计算回复速度。")
 
 // SpeedResult captures timing, throughput, cadence sparkline, and fake-stream verdict.
 type SpeedResult struct {
@@ -138,7 +142,7 @@ func RunSpeed(ctx context.Context, client *provider.Client, cfg provider.Channel
 			Model:     model,
 			Prompt:    speedPrompt,
 			Effort:    effort,
-			MaxTokens: 512,
+			MaxTokens: 2048,
 			Stream:    true,
 		}, func(ev provider.StreamEvent) {
 			if onProgress != nil {
@@ -146,15 +150,19 @@ func RunSpeed(ctx context.Context, client *provider.Client, cfg provider.Channel
 			}
 		})
 		lastCall = res
-		if err != nil {
+		if err != nil && !errors.Is(err, provider.ErrEmptyStream) {
 			return SpeedResult{LastCall: res}, err
+		}
+		hasText := strings.TrimSpace(res.Text) != ""
+		if !hasText && res.Usage.OutputTokens <= 0 {
+			return SpeedResult{LastCall: res}, ErrEmptySpeedResult
 		}
 		if res.ReturnedModel != "" && lastModel == "" {
 			lastModel = res.ReturnedModel
 		}
 
 		ttftText := res.Duration.Seconds()
-		if !res.FirstTextAt.IsZero() {
+		if hasText && !res.FirstTextAt.IsZero() {
 			ttftText = res.FirstTextAt.Sub(res.StartedAt).Seconds()
 		}
 		var thinkTTFT float64
@@ -165,24 +173,23 @@ func RunSpeed(ctx context.Context, client *provider.Client, cfg provider.Channel
 			sumThinkTTFT += thinkTTFT
 		}
 		thinkDur := 0.0
-		if hasThink && !res.FirstTextAt.IsZero() && res.FirstTextAt.After(res.FirstThinkAt) {
-			thinkDur = res.FirstTextAt.Sub(res.FirstThinkAt).Seconds()
+		if hasThink {
+			thinkDur = math.Max(0, ttftText-thinkTTFT)
 		}
 		outDur := 0.0
-		if !res.FirstTextAt.IsZero() && res.CompletedAt.After(res.FirstTextAt) {
+		if hasText && !res.FirstTextAt.IsZero() && res.CompletedAt.After(res.FirstTextAt) {
 			outDur = res.CompletedAt.Sub(res.FirstTextAt).Seconds()
-		} else {
-			outDur = math.Max(0.05, res.Duration.Seconds()-ttftText)
 		}
 
 		toks := estimateTokens(res.Text, res.Usage.OutputTokens-res.Usage.ReasoningTokens)
-		if res.Usage.OutputTokens > 0 && res.Usage.ReasoningTokens == 0 && !hasThink {
+		rateDuration := outDur
+		if !hasText {
 			toks = float64(res.Usage.OutputTokens)
 		}
-		tps := 0.0
-		if outDur > 0.01 && toks > 0 {
-			tps = toks / outDur
+		if rateDuration <= 0.01 {
+			rateDuration = res.Duration.Seconds()
 		}
+		tps := toks / math.Max(rateDuration, 0.001)
 
 		cad, smooth := ComputeCadence(res.StartedAt, res.CompletedAt, res.ChunkTimes)
 		lastCadence = cad

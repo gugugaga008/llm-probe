@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import type { AuditRecord, Channel } from '../types';
 import { PROTO_INFO } from '../types';
-import { healthSummary, verdictLabels } from '../utils/audit';
+import { formatTps, healthSummary, verdictLabel } from '../utils/audit';
 import { getAuthPct, tierBarCol, tierTextCls, tpsTier, ttftTier } from '../utils/smartPaste';
 import { BrandIcon, FingerprintMosaicCanvas, normalizeSvgForDisplay } from '../components/Icons';
 import { LightboxModal } from '../components/LightboxModal';
@@ -89,7 +89,7 @@ export function CompareView({ channels, records, onOpenReport, onBatchRetest }: 
               </div>
               <div style={{ fontSize: '0.75rem', color: 'var(--ink-3)' }}>点击任意行可进入该站的独立完整报告</div>
             </div>
-            <div className="bench-wrap">
+            <div className="bench-wrap compare-scroll" role="region" aria-label="中转站检测结果对比" tabIndex={0}>
               <table className="bench-table">
                 <thead>
                   <tr>
@@ -152,7 +152,7 @@ export function CompareView({ channels, records, onOpenReport, onBatchRetest }: 
                         <td>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                             <span className={`mono nowrap ${tierTextCls(tTps)}`} style={{ fontWeight: 700, minWidth: 62 }}>
-                              {Math.round(r.tps)} t/s
+                              {formatTps(r)}
                             </span>
                             <span className="spark">
                               {(r.cadence || []).map((h, i) => (
@@ -191,7 +191,7 @@ export function CompareView({ channels, records, onOpenReport, onBatchRetest }: 
                         <td>
                           <span className={`status-dual ${r.fpStatus}`}>
                             <span className="s-dot" />
-                            {verdictLabels[r.fpStatus]}
+                            {verdictLabel(r)}
                           </span>
                         </td>
                       </tr>

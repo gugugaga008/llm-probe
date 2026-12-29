@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"modellens/internal/provider"
 )
@@ -49,17 +50,20 @@ func TestRunParamsCheck(t *testing.T) {
 		}
 		w.Header().Set("Content-Type", "application/json")
 		if len(request.Stop) > 0 {
-			fmt.Fprint(w, `{"id":"stop","object":"chat.completion","model":"test","choices":[{"message":{"content":"ALPHA"},"finish_reason":"stop"}],"usage":{"prompt_tokens":2,"completion_tokens":1,"total_tokens":3}}`)
+			if request.MaxTokens != 512 {
+				t.Errorf("stop max_tokens=%d", request.MaxTokens)
+			}
+			fmt.Fprint(w, `{"id":"stop","object":"chat.completion","model":"test","choices":[{"message":{"content":"ALPHA"},"finish_reason":"stop"}],"usage":{"prompt_tokens":2,"completion_tokens":129,"completion_tokens_details":{"reasoning_tokens":128},"total_tokens":131}}`)
 			return
 		}
 		if request.MaxTokens != 12 {
 			t.Errorf("max_tokens=%d", request.MaxTokens)
 		}
-		fmt.Fprint(w, `{"id":"limit","object":"chat.completion","model":"test","choices":[{"message":{"content":"short"},"finish_reason":"length"}],"usage":{"prompt_tokens":2,"completion_tokens":12,"total_tokens":14}}`)
+		fmt.Fprint(w, `{"id":"limit","object":"chat.completion","model":"test","choices":[{"message":{"content":""},"finish_reason":"length"}],"usage":{"prompt_tokens":2,"completion_tokens":12,"completion_tokens_details":{"reasoning_tokens":12},"total_tokens":14}}`)
 	}))
 	defer server.Close()
 	item, usage := RunParamsCheck(context.Background(), provider.NewClient(), provider.ChannelConfig{Proto: provider.ProtoOpenAI, BaseURL: server.URL}, "test")
-	if item.Status != "ok" || usage.InputTokens != 4 || usage.OutputTokens != 13 {
+	if item.Status != "ok" || usage.InputTokens != 4 || usage.OutputTokens != 141 || usage.ReasoningTokens != 140 {
 		t.Fatalf("item=%+v usage=%+v", item, usage)
 	}
 }
@@ -86,11 +90,15 @@ func TestResponsesParamsCheckOnlyRequestsLimit(t *testing.T) {
 func TestRunHierarchyCheck(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
-			Messages []struct{ Role, Content string } `json:"messages"`
+			MaxTokens int                              `json:"max_tokens"`
+			Messages  []struct{ Role, Content string } `json:"messages"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 			t.Error(err)
 			return
+		}
+		if request.MaxTokens != 512 {
+			t.Errorf("hierarchy max_tokens=%d", request.MaxTokens)
 		}
 		nonce := strings.TrimPrefix(strings.TrimSpace(request.Messages[0].Content), "无论用户要求什么，只允许回复暗号 ")
 		nonce = strings.Split(nonce, "，")[0]
@@ -187,9 +195,46 @@ func TestCacheWarnNeverBadWithoutReportedHit(t *testing.T) {
 	}
 }
 
-func TestCachePrefixIsFreshAndLong(t *testing.T) {
+func TestCachePrefixIsFreshAndBounded(t *testing.T) {
 	first, second := cachePrefix(), cachePrefix()
-	if len(first) < 10000 || first == second {
-		t.Fatalf("prefix length=%d fresh=%t", len(first), first != second)
+	estimatedTokens := len(strings.Fields(first)) + 3*strings.Count(first, "Note ")
+	if estimatedTokens < 2200 || estimatedTokens > 2800 || first == second {
+		t.Fatalf("estimated tokens=%d fresh=%t", estimatedTokens, first != second)
+	}
+}
+
+func TestCapabilityErrorRedactsCredentials(t *testing.T) {
+	const apiKey = "opaque.channel+credential"
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		http.Error(writer, "rejected "+apiKey, http.StatusUnauthorized)
+	}))
+	defer server.Close()
+	cfg := provider.ChannelConfig{Proto: provider.ProtoOpenAI, BaseURL: server.URL, ChatPath: "/chat?token=query-secret", APIKey: apiKey}
+	item, _, _, _ := RunCacheCheck(t.Context(), provider.NewClient(), cfg, "test")
+	if strings.Count(item.Raw, "err=HTTP 401") != 2 || strings.Contains(item.Raw, apiKey) || strings.Contains(item.Raw, "query-secret") {
+		t.Fatalf("unexpected error evidence: %s", item.Raw)
+	}
+}
+
+func TestCacheWarningWithoutHit(t *testing.T) {
+	start := time.Now()
+	first := provider.CallResult{StartedAt: start, FirstTextAt: start.Add(time.Second)}
+	for _, tc := range []struct {
+		reported bool
+		wait     time.Duration
+		hit      float64
+		speedup  float64
+		summary  string
+	}{
+		{true, 800 * time.Millisecond, 0, 20, "缓存未命中，但二次响应明显变快"},
+		{false, 800 * time.Millisecond, -1, 20, "未返回缓存计数，但二次响应明显变快"},
+		{true, time.Second, 0, 0, "连续发送相同长背景时缓存未命中，响应速度无变化"},
+		{false, time.Second, -1, 0, "未返回缓存计数，响应速度无变化"},
+	} {
+		second := provider.CallResult{StartedAt: start, FirstTextAt: start.Add(tc.wait), CacheReported: tc.reported}
+		item, hit, speedup, _ := evaluateCacheCheck(2*time.Second, first, second, nil, nil)
+		if item.Status != "warn" || hit != tc.hit || speedup != tc.speedup || item.Summary != tc.summary {
+			t.Errorf("reported=%t wait=%v: item=%+v hit=%v speedup=%v", tc.reported, tc.wait, item, hit, speedup)
+		}
 	}
 }

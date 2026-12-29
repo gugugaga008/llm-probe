@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"math/rand/v2"
@@ -45,7 +46,18 @@ func (test *advancedProbe) ask(prompt string, history []provider.Exchange) (prov
 	test.InputTokens += response.Usage.InputTokens
 	test.OutputTokens += response.Usage.OutputTokens
 	if err != nil {
-		test.Status, test.Summary, test.Detail = "skipped", "请求未完成，无法评分。", logger.Redact(err.Error())
+		test.Status, test.ScorePct = "bad", -1
+		test.Raw = logger.Redact(err.Error(), test.config.APIKey)
+		switch {
+		case errors.Is(test.ctx.Err(), context.Canceled):
+			test.Status, test.Summary = "skipped", "检测已取消。"
+		case errors.Is(err, context.DeadlineExceeded):
+			test.Summary = "请求超时，无法评分。"
+		case response.StatusCode >= 300:
+			test.Summary = fmt.Sprintf("请求失败（HTTP %d），无法评分。", response.StatusCode)
+		default:
+			test.Summary = "请求失败，无法评分。"
+		}
 	}
 	return response, err == nil
 }
@@ -85,7 +97,7 @@ func (test *advancedProbe) finish() store.AdvancedTestItem {
 	return test.AdvancedTestItem
 }
 
-var tokenTexts = []string{"", strings.Repeat("龘𠮷靐齉", 4), strings.Repeat("👩🏽‍💻🚀🧑‍🔬🌈", 3), "数据分析 API 请求成功 Hello 世界 cloud 数据库", "if (a!=b){x+=y;} // a->b::c;", strings.Repeat("1234567890", 4) + "12345678"}
+var tokenTexts = []string{"a", strings.Repeat("龘𠮷靐齉", 4), strings.Repeat("👩🏽‍💻🚀🧑‍🔬🌈", 3), "数据分析 API 请求成功 Hello 世界 cloud 数据库", "if (a!=b){x+=y;} // a->b::c;", strings.Repeat("1234567890", 4) + "12345678"}
 
 type tokenProfile struct {
 	Family     string     `json:"family"`
@@ -96,11 +108,11 @@ type tokenProfile struct {
 
 func matchTokens(deltas [5]int) []tokenProfile {
 	profiles := []tokenProfile{
-		{Family: "o200k_base", Reference: [5]int{39, 50, 9, 16, 15}},
-		{Family: "cl100k_base", Reference: [5]int{43, 71, 13, 16, 15}},
-		{Family: "deepseek", Reference: [5]int{39, 44, 13, 16, 15}},
-		{Family: "qwen", Reference: [5]int{23, 32, 9, 16, 47}},
-		{Family: "claude", Reference: [5]int{35, 59, 14, 16, 5}},
+		{Family: "o200k_base", Reference: [5]int{40, 51, 10, 17, 16}},
+		{Family: "cl100k_base", Reference: [5]int{44, 72, 14, 17, 16}},
+		{Family: "deepseek", Reference: [5]int{40, 45, 14, 17, 16}},
+		{Family: "qwen", Reference: [5]int{24, 33, 10, 17, 48}},
+		{Family: "claude", Reference: [5]int{36, 60, 15, 17, 6}},
 	}
 	for index := range profiles {
 		profile := &profiles[index]
@@ -119,20 +131,24 @@ func RunTokenizerFingerprint(ctx context.Context, client *provider.Client, confi
 	test := newAdvanced(ctx, client, config, "tokenizer", model, "off")
 	test.request.MaxTokens = 1
 	counts := make([]int, 0, len(tokenTexts))
+	var overhead int
 	var deltas [5]int
 	for index, prompt := range tokenTexts {
 		response, ok := test.ask(prompt, nil)
+		if !ok {
+			return test.finish()
+		}
 		count := response.Usage.InputTokens
 		counts = append(counts, count)
-		if !ok || count <= 0 {
-			if ok {
-				test.Status, test.Summary, test.Detail = "skipped", "接口未提供输入用量，无法比较。", "缺少输入词元数。"
-			}
+		if count <= 0 {
+			test.Status, test.Summary, test.Detail = "skipped", "接口未提供输入用量，无法比较。", "缺少输入词元数。"
 			test.Raw = asJSON(map[string]any{"texts": tokenTexts[:index+1], "counts": counts})
 			return test.finish()
 		}
-		if index > 0 {
-			deltas[index-1] = count - counts[0]
+		if index == 0 {
+			overhead = count - 1
+		} else {
+			deltas[index-1] = count - overhead
 		}
 	}
 	profiles := matchTokens(deltas)
@@ -148,8 +164,8 @@ func RunTokenizerFingerprint(ctx context.Context, client *provider.Client, confi
 		test.Status, test.Summary = "warn", "部分文字的计数与参考词表不同。"
 	}
 	test.SecondaryMetric = best.Family
-	test.Detail = fmt.Sprintf("最接近 %s，平均偏差 %.2f%%。以空输入的计数为基线，先扣除固定对话模板开销。参考版本包括 DeepSeek-V3、Qwen2.5 和早期 Claude，不能据此确定具体模型。", best.Family, best.Mean)
-	test.Raw = asJSON(map[string]any{"texts": tokenTexts, "counts": counts, "deltas": deltas, "profiles": profiles})
+	test.Detail = fmt.Sprintf("最接近 %s，平均偏差 %.2f%%。以单词元“a”为基线，扣除固定对话模板开销。参考版本包括 DeepSeek-V3、Qwen2.5 和早期 Claude，不能据此确定具体模型。", best.Family, best.Mean)
+	test.Raw = asJSON(map[string]any{"texts": tokenTexts, "counts": counts, "overhead": overhead, "deltas": deltas, "profiles": profiles})
 	return test.finish()
 }
 
@@ -283,7 +299,6 @@ func RunIFBench(ctx context.Context, client *provider.Client, config provider.Ch
 		prompt := task.prompt()
 		response, ok := test.ask(prompt, nil)
 		if !ok {
-			test.Raw = asJSON(transcripts)
 			return test.finish()
 		}
 		transcripts = append(transcripts, provider.Exchange{Prompt: prompt, Reply: response.Text})
@@ -415,7 +430,6 @@ func RunMultiIF(ctx context.Context, client *provider.Client, config provider.Ch
 	for index, prompt := range task.prompts() {
 		response, ok := test.ask(prompt, history)
 		if !ok {
-			test.Raw = asJSON(history)
 			return test.finish()
 		}
 		history = append(history, provider.Exchange{Prompt: prompt, Reply: response.Text})

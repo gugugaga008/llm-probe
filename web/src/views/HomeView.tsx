@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AuditOptions, AuditRecord, AuditStage, Channel, DrawPool, DrawPromptMode, Effort, HealthCheckItem, LibraryInfo, PelicanMode, ProxyConfig, RefModel } from '../types';
-import { verdictLabels } from '../utils/audit';
+import { formatTps, verdictLabel } from '../utils/audit';
 import { AuditProgress } from '../components/AuditProgress';
 import { PROTO_INFO } from '../types';
 import {
@@ -764,14 +764,14 @@ export function HomeView({
                 barCol = tierBarCol(t);
                 valText = `${comp} 分`;
                 valCls = tierTextCls(t);
-                subText = `${r.ttftText.toFixed(2)}s · ${Math.round(r.tps)} t/s · 保真 ${auth.toFixed(1)}%`;
+                subText = `${r.ttftText.toFixed(2)}s · ${formatTps(r)} · 保真 ${auth.toFixed(1)}%`;
               } else if (rankDim === 'fp') {
                 const t = r.fpStatus === 'ok' ? 'fast' : r.fpStatus === 'bad' ? 'slow' : 'mid';
                 barPct = Math.max(4, Math.round(auth));
                 barCol = tierBarCol(t);
                 valText = r.fpStatus === 'skipped' ? '未测' : `${auth.toFixed(1)}%`;
                 valCls = tierTextCls(t);
-                subText = r.fpStatus === 'ok' ? `命中 ${r.fpMatchModel}` : verdictLabels[r.fpStatus];
+                subText = r.fpStatus === 'ok' && r.fpMatchModel ? `命中 ${r.fpMatchModel}` : verdictLabel(r);
               } else if (rankDim === 'ttft') {
                 const t = ttftTier(r.ttftText);
                 barPct = Math.max(12, Math.round((1 - r.ttftText / (maxTtft * 1.18)) * 100));
@@ -783,7 +783,7 @@ export function HomeView({
                 const t = tpsTier(r.tps);
                 barPct = Math.round((r.tps / maxTps) * 100);
                 barCol = tierBarCol(t);
-                valText = `${Math.round(r.tps)} t/s`;
+                valText = formatTps(r);
                 valCls = tierTextCls(t);
                 subText = r.streamSmooth ? '真流式' : '假流式抖动';
               }

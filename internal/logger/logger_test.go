@@ -6,6 +6,22 @@ import (
 	"testing"
 )
 
+func TestRedactQueryValues(t *testing.T) {
+	input := `Post "https://example.test/chat?key=one&api_key=two&token=three&X-Signature=a%2Fb==": failed; retry /v1?TOKEN=four`
+	want := `Post "https://example.test/chat?key=****&api_key=****&token=****&X-Signature=****": failed; retry /v1?TOKEN=****`
+	if got := Redact(input); got != want {
+		t.Fatalf("Redact() = %q, want %q", got, want)
+	}
+}
+
+func TestRedactEchoedKey(t *testing.T) {
+	const key = "opaque.channel+credential"
+	input := "HTTP 401 (POST https://example.test/chat?key=" + key + "): rejected " + key
+	if got := Redact(input, key); got != "HTTP 401 (POST https://example.test/chat?key=****): rejected ****" {
+		t.Fatalf("unexpected redaction: %q", got)
+	}
+}
+
 func TestLoggerRedactPersistFilterClear(t *testing.T) {
 	dir := t.TempDir()
 	lg, err := New(dir)
