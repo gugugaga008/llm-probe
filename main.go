@@ -16,6 +16,7 @@ import (
 	"modellens/internal/probe"
 	"modellens/internal/provider"
 	"modellens/internal/runner"
+	"modellens/internal/scheduler"
 	"modellens/internal/store"
 )
 
@@ -68,13 +69,15 @@ func main() {
 	}()
 
 	rn := runner.New(st, client, fpMgr, lg)
+	plans := scheduler.New(st, rn)
+	go plans.Run(context.Background())
 
 	distFS, err := fs.Sub(embeddedWeb, "web/dist")
 	if err != nil {
 		log.Fatalf("embedded web/dist missing: %v", err)
 	}
 
-	srv := api.NewServer(st, client, fpMgr, rn, lg, isolatedDir, distFS)
+	srv := api.NewServer(st, client, fpMgr, rn, plans, lg, isolatedDir, distFS)
 	proxyLine := "直连模式"
 	if pCfg.EffectiveEnabled && pCfg.EffectiveURL != "" {
 		proxyLine = fmt.Sprintf("已开启 (%s, 模式: %s)", pCfg.EffectiveURL, pCfg.Mode)

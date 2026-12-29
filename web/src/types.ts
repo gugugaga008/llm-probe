@@ -2,7 +2,85 @@ export type Proto = 'openai' | 'responses' | 'anthropic';
 export type Effort = 'default' | 'off' | 'low' | 'medium' | 'high' | 'xhigh';
 export type PelicanMode = '2d' | '3d' | 'both' | 'off';
 export type DrawPromptMode = 'random' | 'pelican';
-export type ViewName = 'home' | 'compare' | 'history' | 'channels' | 'settings' | 'report';
+export type ViewName = 'home' | 'compare' | 'history' | 'channels' | 'settings' | 'report' | 'advanced' | 'schedules';
+export type AdvancedTestKey = 'tokenizer' | 'multi_needle' | 'ifbench' | 'multi_if';
+export type ContextLenOption = '4k' | '16k' | '32k' | '64k' | '128k';
+
+export interface AdvancedSubCheck {
+  label: string;
+  passed: boolean;
+  detail?: string;
+}
+
+export interface AdvancedTestItem {
+  key: AdvancedTestKey;
+  name: string;
+  status: 'ok' | 'warn' | 'bad' | 'skipped';
+  scorePct: number;
+  secondaryMetric?: string;
+  summary: string;
+  detail: string;
+  raw: string;
+  subChecks?: AdvancedSubCheck[];
+  latencyMs: number;
+  inputTokens: number;
+  outputTokens: number;
+}
+
+export interface AdvancedRun {
+  id: string;
+  channelId: string;
+  channelName: string;
+  brand: string;
+  proto: Proto;
+  model: string;
+  effort: Effort;
+  contextLen: string;
+  selectedTests: string[];
+  items: AdvancedTestItem[];
+  totalInputTokens: number;
+  totalOutputTokens: number;
+  createdAt: string;
+}
+
+export interface Schedule {
+  id: string;
+  name: string;
+  channelId: string;
+  channelName: string;
+  brand: string;
+  model: string;
+  effort: Effort;
+  intervalMinutes: number;
+  maxRuns: number;
+  completedRuns: number;
+  fpRounds: number;
+  checkHealth: boolean;
+  enabled: boolean;
+  nextRunAt: string;
+  lastRunAt: string;
+  lastStatus: string;
+  lastSummary: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ScheduleRun {
+  id: string;
+  scheduleId: string;
+  recordId: string;
+  status: 'ok' | 'warn' | 'bad' | 'error';
+  ttftText: number;
+  tps: number;
+  fpStatus: string;
+  fpMatchModel: string;
+  fpConfidence: number;
+  healthOk: number;
+  healthWarn: number;
+  healthBad: number;
+  error?: string;
+  createdAt: string;
+}
 export type ThemeMode = 'light' | 'dark' | 'warm';
 export type TextureMode = 'clean' | 'dots' | 'paper';
 export type DensityMode = 'compact' | 'comfortable' | 'spacious';

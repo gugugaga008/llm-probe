@@ -1,0 +1,302 @@
+package probe
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"testing"
+
+	"modellens/internal/logger"
+	"modellens/internal/provider"
+	"modellens/internal/store"
+)
+
+type advancedMock struct {
+	proto string
+	bad   bool
+	call  int
+	rows  []mockRow
+}
+
+type mockRow struct {
+	ID, Category, Price string
+	Stock               int
+}
+
+func (m *advancedMock) prompt(body map[string]any) string {
+	var walk func(any) string
+	walk = func(value any) string {
+		switch item := value.(type) {
+		case string:
+			return item
+		case []any:
+			for i := len(item) - 1; i >= 0; i-- {
+				if text := walk(item[i]); text != "" {
+					return text
+				}
+			}
+		case map[string]any:
+			for _, key := range []string{"prompt", "input", "messages", "content", "text"} {
+				if value, ok := item[key]; ok {
+					if text := walk(value); text != "" {
+						return text
+					}
+				}
+			}
+			for _, value := range item {
+				if text := walk(value); text != "" {
+					return text
+				}
+			}
+		}
+		return ""
+	}
+	return walk(body)
+}
+
+func (m *advancedMock) reply(prompt string) (string, int) {
+	defer func() { m.call++ }()
+	if m.bad {
+		return "not a valid answer", 1
+	}
+	if prompt == "" {
+		return "ok", 10
+	}
+	if m.call < len(tokenTexts) && !strings.Contains(prompt, "Read the six device notices") && !strings.HasPrefix(prompt, "Write exactly") && !strings.HasPrefix(prompt, "Create a JSON array") && !strings.HasPrefix(prompt, "Discount only category") && !strings.HasPrefix(prompt, "Remove all products") {
+		return "ok", [...]int{10, 49, 60, 19, 26, 25}[m.call]
+	}
+	if index := slicesIndex(tokenTexts, prompt); index >= 0 {
+		counts := [...]int{10, 49, 60, 19, 26, 25}
+		return "ok", counts[index]
+	}
+	if strings.Contains(prompt, "Read the six device notices") {
+		find := func(pattern string) int {
+			match := regexp.MustCompile(pattern).FindStringSubmatch(prompt)
+			if len(match) < 2 {
+				return 0
+			}
+			value, _ := strconv.Atoi(match[1])
+			return value
+		}
+		initial := find(`Device A starts at (\d+)`)
+		factor := find(`multiplied by (\d+)`)
+		override := find(`Replace A with (\d+)`)
+		revoked := find(`Revoke the old bonus of (\d+)`)
+		adjustment := find(`signed adjustment ([+-]?\d+)`)
+		offset := find(`offset of (\d+)`)
+		result := override*factor + adjustment + offset
+		return fmt.Sprintf(`{"initial":%d,"factor":%d,"override":%d,"revoked":%d,"adjustment":%d,"offset":%d,"result":%d}`, initial, factor, override, revoked, adjustment, offset, result), 1
+	}
+	if strings.Contains(prompt, "Write exactly") {
+		find := func(pattern string) string {
+			match := regexp.MustCompile(pattern).FindStringSubmatch(prompt)
+			if len(match) < 2 {
+				return ""
+			}
+			return match[1]
+		}
+		atoi := func(pattern string) int { value, _ := strconv.Atoi(find(pattern)); return value }
+		sentences := atoi(`Write exactly (\d+) sentences`)
+		keyword := find(`Use the word "([A-Za-z]+)" exactly`)
+		mentions := atoi(`exactly (\d+) times`)
+		numbers := atoi(`exactly (\d+) unsigned integers`)
+		start := find(`Start every sentence with "([A-Z])"`)
+		ending := find(`end each with "([.!?])"`)
+		minimum := atoi(`Use (\d+) to \d+ words total`)
+		words := make([]string, 0, minimum+4)
+		for i := 0; i < minimum; i++ {
+			words = append(words, "steady")
+		}
+		for i := 0; i < mentions; i++ {
+			words[i] = keyword
+		}
+		for i := 0; i < numbers; i++ {
+			words = append(words, strconv.Itoa(i+1))
+		}
+		var out []string
+		per := len(words) / sentences
+		for i := 0; i < sentences; i++ {
+			begin, end := i*per, (i+1)*per
+			if i == sentences-1 {
+				end = len(words)
+			}
+			out = append(out, start+" "+strings.Join(words[begin:end], " ")+ending)
+		}
+		return strings.Join(out, " "), 1
+	}
+	if strings.HasPrefix(prompt, "Create a JSON array") {
+		for _, match := range regexp.MustCompile(`(P\d+-\d+) (\w+) (\d+\.\d+)`).FindAllStringSubmatch(prompt, -1) {
+			m.rows = append(m.rows, mockRow{ID: match[1], Category: match[2], Price: match[3]})
+		}
+		return rowsJSON(m.rows, false), 1
+	}
+	if strings.HasPrefix(prompt, "Discount only category") {
+		match := regexp.MustCompile(`Discount only category (\w+) by (\d+)%`).FindStringSubmatch(prompt)
+		category, discount := match[1], 0
+		discount, _ = strconv.Atoi(match[2])
+		for _, stock := range regexp.MustCompile(`(P\d+-\d+) (\d+)`).FindAllStringSubmatch(prompt, -1) {
+			for index := range m.rows {
+				if m.rows[index].ID == stock[1] {
+					m.rows[index].Stock, _ = strconv.Atoi(stock[2])
+				}
+			}
+		}
+		for index := range m.rows {
+			if m.rows[index].Category == category {
+				price, _ := strconv.ParseFloat(m.rows[index].Price, 64)
+				m.rows[index].Price = fmt.Sprintf("%.2f", price*float64(100-discount)/100)
+			}
+		}
+		return rowsJSON(m.rows, true), 1
+	}
+	if strings.HasPrefix(prompt, "Remove all products") {
+		rows := append([]mockRow(nil), m.rows...)
+		rows = append(rows[:0], rows...)
+		sort.Slice(rows, func(i, j int) bool { return rows[i].Stock > rows[j].Stock })
+		rows = slicesDeleteZero(rows)
+		return rowsJSON(rows, true), 1
+	}
+	return "ok", 1
+}
+
+func slicesIndex(values []string, target string) int {
+	for i, value := range values {
+		if value == target {
+			return i
+		}
+	}
+	return -1
+}
+
+func slicesDeleteZero(rows []mockRow) []mockRow {
+	result := rows[:0]
+	for _, row := range rows {
+		if row.Stock != 0 {
+			result = append(result, row)
+		}
+	}
+	return result
+}
+
+func rowsJSON(rows []mockRow, stock bool) string {
+	result := make([]map[string]any, 0, len(rows))
+	for _, row := range rows {
+		item := map[string]any{"id": row.ID, "category": row.Category, "price": json.Number(row.Price)}
+		if stock {
+			item["stock"] = row.Stock
+		}
+		result = append(result, item)
+	}
+	raw, _ := json.Marshal(result)
+	return string(raw)
+}
+
+func newAdvancedMock(t *testing.T, proto string, bad bool) (*httptest.Server, *provider.Client, provider.ChannelConfig, func()) {
+	t.Helper()
+	mock := &advancedMock{proto: proto, bad: bad}
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(request.Body).Decode(&body)
+		text, input := mock.reply(mock.prompt(body))
+		writer.Header().Set("Content-Type", "application/json")
+		switch proto {
+		case provider.ProtoResponses:
+			fmt.Fprintf(writer, `{"id":"resp","status":"completed","output":[{"type":"message","content":[{"text":%q}]}],"usage":{"input_tokens":%d,"output_tokens":1}}`, text, input)
+		case provider.ProtoAnthropic:
+			fmt.Fprintf(writer, `{"id":"msg","type":"message","model":"claude","content":[{"type":"text","text":%q}],"usage":{"input_tokens":%d,"output_tokens":1}}`, text, input)
+		default:
+			fmt.Fprintf(writer, `{"id":"chat","choices":[{"message":{"content":%q}}],"usage":{"prompt_tokens":%d,"completion_tokens":1}}`, text, input)
+		}
+	}))
+	log, err := logger.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := provider.NewClient()
+	client.Logger = log
+	t.Cleanup(func() { _ = log.Close() })
+	return server, client, provider.ChannelConfig{Proto: proto, BaseURL: server.URL, TimeoutSec: 10}, func() { _ = log.Close() }
+}
+
+func TestAdvancedProbesPassAcrossProtocols(t *testing.T) {
+	ctx := context.Background()
+	cases := []struct {
+		name, proto string
+		run         func(context.Context, *provider.Client, provider.ChannelConfig) store.AdvancedTestItem
+	}{
+		{"tokenizer", provider.ProtoOpenAI, func(ctx context.Context, c *provider.Client, cfg provider.ChannelConfig) store.AdvancedTestItem {
+			return RunTokenizerFingerprint(ctx, c, cfg, "test")
+		}},
+		{"multi_needle", provider.ProtoResponses, func(ctx context.Context, c *provider.Client, cfg provider.ChannelConfig) store.AdvancedTestItem {
+			return RunMultiNeedle(ctx, c, cfg, "test", "off", "4k")
+		}},
+		{"ifbench", provider.ProtoAnthropic, func(ctx context.Context, c *provider.Client, cfg provider.ChannelConfig) store.AdvancedTestItem {
+			return RunIFBench(ctx, c, cfg, "test", "off")
+		}},
+		{"multi_if", provider.ProtoOpenAI, func(ctx context.Context, c *provider.Client, cfg provider.ChannelConfig) store.AdvancedTestItem {
+			return RunMultiIF(ctx, c, cfg, "test", "off")
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			server, client, cfg, closeLog := newAdvancedMock(t, tc.proto, false)
+			defer server.Close()
+			defer closeLog()
+			result := tc.run(ctx, client, cfg)
+			if result.Status != "ok" {
+				t.Fatalf("result status=%q score=%.2f summary=%s", result.Status, result.ScorePct, result.Summary)
+			}
+		})
+	}
+}
+
+func TestAdvancedProbesMismatchCases(t *testing.T) {
+	ctx := context.Background()
+	runs := []struct {
+		name, proto string
+		run         func(context.Context, *provider.Client, provider.ChannelConfig) store.AdvancedTestItem
+	}{
+		{"tokenizer", provider.ProtoOpenAI, func(ctx context.Context, c *provider.Client, cfg provider.ChannelConfig) store.AdvancedTestItem {
+			return RunTokenizerFingerprint(ctx, c, cfg, "test")
+		}},
+		{"multi_needle", provider.ProtoResponses, func(ctx context.Context, c *provider.Client, cfg provider.ChannelConfig) store.AdvancedTestItem {
+			return RunMultiNeedle(ctx, c, cfg, "test", "off", "4k")
+		}},
+		{"ifbench", provider.ProtoAnthropic, func(ctx context.Context, c *provider.Client, cfg provider.ChannelConfig) store.AdvancedTestItem {
+			return RunIFBench(ctx, c, cfg, "test", "off")
+		}},
+		{"multi_if", provider.ProtoOpenAI, func(ctx context.Context, c *provider.Client, cfg provider.ChannelConfig) store.AdvancedTestItem {
+			return RunMultiIF(ctx, c, cfg, "test", "off")
+		}},
+	}
+	for _, tc := range runs {
+		t.Run(tc.name, func(t *testing.T) {
+			server, client, cfg, closeLog := newAdvancedMock(t, tc.proto, true)
+			defer server.Close()
+			defer closeLog()
+			result := tc.run(ctx, client, cfg)
+			if result.Status == "ok" || result.ScorePct >= 100 {
+				t.Fatalf("mismatch unexpectedly passed: %+v", result)
+			}
+		})
+	}
+}
+
+func TestCatalogVerifyRejectsExtraRows(t *testing.T) {
+	task := catalogTask{items: []product{{id: "P1", category: "office", cents: 1250, stock: 2}}}
+	test := &advancedProbe{}
+	task.verify(test, 1, `[{"id":"P1","category":"office","price":12.50},{"id":"P2","category":"office","price":13.00}]`)
+
+	if len(test.SubChecks) < 2 {
+		t.Fatalf("expected catalog checks, got %+v", test.SubChecks)
+	}
+	if test.SubChecks[1].Passed {
+		t.Fatalf("order check passed with extra row: %+v", test.SubChecks[1])
+	}
+}

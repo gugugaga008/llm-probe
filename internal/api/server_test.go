@@ -16,6 +16,7 @@ import (
 	"modellens/internal/probe"
 	"modellens/internal/provider"
 	"modellens/internal/runner"
+	"modellens/internal/scheduler"
 	"modellens/internal/store"
 )
 
@@ -42,7 +43,7 @@ func newTestBackend(t *testing.T) *Server {
 	client.Logger = lg
 	fpMgr := probe.NewFingerprintManager(dir)
 	rn := runner.New(st, client, fpMgr, lg)
-	return NewServer(st, client, fpMgr, rn, lg, dir, nil)
+	return NewServer(st, client, fpMgr, rn, scheduler.New(st, rn), lg, dir, nil)
 }
 
 func TestRetrySupersedesActiveDrawing(t *testing.T) {

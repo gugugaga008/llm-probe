@@ -64,8 +64,8 @@ func (run *activeRun) emit(eventType string, payload any) {
 	if run.done {
 		return
 	}
-	terminal := eventType == "completed" || eventType == "error" || eventType == "cancelled"
-	lifecycle := terminal || eventType == "core_ready" || eventType == "pelican_update"
+	terminal := eventType == "completed" || eventType == "adv_completed" || eventType == "error" || eventType == "cancelled"
+	lifecycle := terminal || eventType == "core_ready" || eventType == "pelican_update" || strings.HasPrefix(eventType, "adv_")
 	if eventType == "pelican_progress" {
 		run.clearProgress(payload.(probe.PelicanProgress).Kind)
 	}
@@ -207,14 +207,18 @@ func (rn *Runner) expireAfter(run *activeRun, retention time.Duration) {
 	})
 }
 
-func (rn *Runner) execute(ctx context.Context, ar *activeRun, ch store.Channel, req AuditRequest) {
-	defer rn.expireAfter(ar, runRetention)
-	defer ar.cancel()
-	cfg := provider.ChannelConfig{
+func channelConfig(ch store.Channel) provider.ChannelConfig {
+	return provider.ChannelConfig{
 		ID: ch.ID, Name: ch.Name, Brand: ch.Brand, Proto: ch.Proto, BaseURL: ch.BaseURL,
 		APIKey: ch.APIKey, AuthMode: ch.AuthMode, TimeoutSec: ch.TimeoutSec, CustomHeaders: ch.CustomHeaders,
 		ModelsPath: ch.ModelsPath, ChatPath: ch.ChatPath,
 	}
+}
+
+func (rn *Runner) execute(ctx context.Context, ar *activeRun, ch store.Channel, req AuditRequest) {
+	defer rn.expireAfter(ar, runRetention)
+	defer ar.cancel()
+	cfg := channelConfig(ch)
 	var drawSpec probe.DrawPromptSpec
 	drawTimeoutSec := probe.DefaultDrawTimeoutSec
 	pending := make([]string, 0, 2)

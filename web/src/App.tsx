@@ -34,6 +34,8 @@ import { HistoryView } from './views/HistoryView';
 import { HomeView, type LiveSampleState } from './views/HomeView';
 import { ReportView } from './views/ReportView';
 import { SettingsView } from './views/SettingsView';
+import { AdvancedView } from './views/AdvancedView';
+import { SchedulesView } from './views/SchedulesView';
 
 type AuditEvents = AuditEventPayloads & { sample: LiveSampleState };
 
@@ -79,6 +81,8 @@ function parsePathname(pathname: string): { view: ViewName; reportId: string | n
   if (clean === '/records') return { view: 'history', reportId: null };
   if (clean === '/providers' || clean === '/channels') return { view: 'channels', reportId: null };
   if (clean === '/settings') return { view: 'settings', reportId: null };
+  if (clean === '/advanced') return { view: 'advanced', reportId: null };
+  if (clean === '/schedules') return { view: 'schedules', reportId: null };
   const recMatch = clean.match(/^\/(?:records|reports)\/(.+)$/);
   if (recMatch) {
     try {
@@ -104,6 +108,10 @@ function buildPathForView(view: ViewName, reportId?: string | null): string {
       return '/settings';
     case 'report':
       return reportId ? `/records/${encodeURIComponent(reportId)}` : '/records';
+    case 'advanced':
+      return '/advanced';
+    case 'schedules':
+      return '/schedules';
   }
 }
 
@@ -979,6 +987,19 @@ export function App() {
                 onProxySave={handleProxySave}
                 onProxyUpdate={setProxy}
                 notify={notify}
+              />
+            ) : view === 'advanced' ? (
+              <AdvancedView
+                channels={channels}
+                initialChannelId={selectedChannelId}
+                initialModel={selectedModel}
+                notify={notify}
+              />
+            ) : view === 'schedules' ? (
+              <SchedulesView
+                channels={channels}
+                notify={notify}
+                onOpenRecord={(id) => handleOpenReport(records.find((record) => record.id === id) || ({ id } as AuditRecord))}
               />
             ) : activeReport ? (
               <ReportView

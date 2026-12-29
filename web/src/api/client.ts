@@ -10,6 +10,13 @@ import type {
   ProxyConfig,
   RefModel,
   SettingsPayload,
+  AdvancedRun,
+  AdvancedTestItem,
+  AdvancedTestKey,
+  ContextLenOption,
+  Effort,
+  Schedule,
+  ScheduleRun,
 } from '../types';
 
 async function req<T>(url: string, init?: RequestInit): Promise<T> {
@@ -110,4 +117,36 @@ export const api = {
   },
   clearLogs: (truncateFile = false) =>
     req<{ ok: boolean }>(`/api/logs${truncateFile ? '?file=1' : ''}`, { method: 'DELETE' }),
+
+  startAdvancedTest: (payload: { channelId: string; model: string; effort: Effort; tests: AdvancedTestKey[]; contextLen: ContextLenOption }) =>
+    req<{ runId: string }>('/api/advanced-tests', { method: 'POST', body: JSON.stringify(payload) }),
+  cancelAdvancedTest: (id: string) => req<{ ok: boolean }>(`/api/advanced-tests/${id}/cancel`, { method: 'POST' }),
+  listAdvancedRuns: () => req<AdvancedRun[]>('/api/advanced-tests'),
+  getAdvancedRun: (id: string) => req<AdvancedRun>(`/api/advanced-tests/${id}`),
+  deleteAdvancedRun: (id: string) => req<{ ok: boolean }>(`/api/advanced-tests/${id}`, { method: 'DELETE' }),
+  subscribeAdvancedEvents: (id: string, handlers: {
+    adv_stage?: (payload: { stage: string; message: string }) => void;
+    adv_item_start?: (payload: { key: string; name: string }) => void;
+    adv_item_done?: (payload: AdvancedTestItem) => void;
+    adv_completed?: (payload: AdvancedRun) => void;
+    error?: (payload: { error: string }) => void;
+    cancelled?: (payload: { message: string }) => void;
+  }) => {
+    const source = new EventSource(`/api/advanced-tests/${id}/events`);
+    (['adv_stage', 'adv_item_start', 'adv_item_done', 'adv_completed', 'error', 'cancelled'] as const).forEach((event) => {
+      source.addEventListener(event, (message) => {
+        try { handlers[event]?.(JSON.parse((message as MessageEvent).data)); } catch { /* ignore malformed event */ }
+      });
+    });
+    return source;
+  },
+  listSchedules: () => req<Schedule[]>('/api/schedules'),
+  createSchedule: (body: { name: string; channelId: string; model: string; effort: Effort; intervalMinutes: number; maxRuns: number; fpRounds: number; checkHealth: boolean; enabled: boolean }) =>
+    req<Schedule>('/api/schedules', { method: 'POST', body: JSON.stringify(body) }),
+  updateSchedule: (id: string, body: { name: string; channelId: string; model: string; effort: Effort; intervalMinutes: number; maxRuns: number; fpRounds: number; checkHealth: boolean; enabled: boolean }) =>
+    req<Schedule>(`/api/schedules/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
+  deleteSchedule: (id: string) => req<{ ok: boolean }>(`/api/schedules/${id}`, { method: 'DELETE' }),
+  toggleSchedule: (id: string) => req<Schedule>(`/api/schedules/${id}/toggle`, { method: 'POST' }),
+  runScheduleNow: (id: string) => req<{ ok: boolean; message: string }>(`/api/schedules/${id}/run-now`, { method: 'POST' }),
+  listScheduleRuns: (id: string) => req<ScheduleRun[]>(`/api/schedules/${id}/runs`),
 };

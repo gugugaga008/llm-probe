@@ -152,6 +152,18 @@ func (s *Store) migrate() error {
 	stmts := []string{
 		`PRAGMA journal_mode=WAL;`,
 		`PRAGMA busy_timeout=5000;`,
+		`CREATE TABLE IF NOT EXISTS advanced_runs (
+			id TEXT PRIMARY KEY, created_at TEXT NOT NULL, data TEXT NOT NULL
+		);`,
+		`CREATE INDEX IF NOT EXISTS advanced_by_time ON advanced_runs(created_at DESC);`,
+		`CREATE TABLE IF NOT EXISTS schedules (
+			id TEXT PRIMARY KEY, data TEXT NOT NULL
+		);`,
+		`CREATE TABLE IF NOT EXISTS schedule_runs (
+			id TEXT PRIMARY KEY, schedule_id TEXT NOT NULL, record_id TEXT NOT NULL,
+			created_at TEXT NOT NULL, data TEXT NOT NULL
+		);`,
+		`CREATE INDEX IF NOT EXISTS samples_by_schedule ON schedule_runs(schedule_id,created_at DESC);`,
 		`CREATE TABLE IF NOT EXISTS channels (
 			id TEXT PRIMARY KEY,
 			name TEXT NOT NULL,
@@ -364,8 +376,21 @@ func (s *Store) UpdateChannel(c Channel) (Channel, error) {
 }
 
 func (s *Store) DeleteChannel(id string) error {
-	_, err := s.db.Exec(`DELETE FROM channels WHERE id = ?`, id)
-	return err
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err = tx.Exec(`DELETE FROM schedule_runs WHERE schedule_id IN (SELECT id FROM schedules WHERE json_extract(data, '$.channelId') = ?)`, id); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(`DELETE FROM schedules WHERE json_extract(data, '$.channelId') = ?`, id); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(`DELETE FROM channels WHERE id = ?`, id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // ---------- Records CRUD ----------

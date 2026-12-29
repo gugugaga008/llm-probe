@@ -140,3 +140,37 @@ func TestRecordMigration(t *testing.T) {
 		t.Fatalf("migrated: %+v, %v", got, err)
 	}
 }
+
+func TestDeleteChannelCleansDependentSchedules(t *testing.T) {
+	st, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+
+	channel, err := st.CreateChannel(Channel{Name: "Schedule channel", Brand: "openai", Proto: "openai", BaseURL: "https://example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	schedule := Schedule{ID: "schedule-1", ChannelID: channel.ID, Name: "dependent"}
+	run := &ScheduleRun{ID: "run-1", ScheduleID: schedule.ID, CreatedAt: "2026-12-29T00:00:00Z"}
+	if err := st.SaveSchedule(schedule, run); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DeleteChannel(channel.ID); err != nil {
+		t.Fatalf("delete channel: %v", err)
+	}
+
+	schedules, err := st.ListSchedules()
+	if err != nil || len(schedules) != 0 {
+		t.Fatalf("dependent schedules remain: %+v, err=%v", schedules, err)
+	}
+	runs, err := st.ListScheduleRuns(schedule.ID)
+	if err != nil || len(runs) != 0 {
+		t.Fatalf("dependent schedule runs remain: %+v, err=%v", runs, err)
+	}
+	deleted, err := st.GetChannel(channel.ID)
+	if err != nil || deleted != nil {
+		t.Fatalf("channel still exists after deletion: %+v, err=%v", deleted, err)
+	}
+}

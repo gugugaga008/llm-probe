@@ -62,9 +62,24 @@ type ToolResult struct {
 }
 
 type TurnOptions struct {
+	History    []Exchange
 	JSONSchema map[string]any
 	Tool       *Tool
 	Results    []ToolResult
+}
+
+type Exchange struct {
+	Prompt string `json:"prompt"`
+	Reply  string `json:"reply"`
+}
+
+func (req ChatRequest) messages(messages []map[string]any) []map[string]any {
+	if req.turn != nil {
+		for _, exchange := range req.turn.History {
+			messages = append(messages, map[string]any{"role": "user", "content": exchange.Prompt}, map[string]any{"role": "assistant", "content": exchange.Reply})
+		}
+	}
+	return append(messages, map[string]any{"role": "user", "content": req.Prompt})
 }
 
 // Usage captures normalized token counts returned by any of the 3 protocols.

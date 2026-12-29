@@ -33,8 +33,8 @@ func (client *Client) callResponses(ctx context.Context, cfg ChannelConfig, req 
 				payload["tool_choice"] = map[string]any{"type": "function", "name": tool.Name}
 			}
 		}
-		if len(turn.Results) > 0 {
-			input := []map[string]any{{"role": "user", "content": req.Prompt}}
+		if len(turn.Results) > 0 || len(turn.History) > 0 {
+			input := req.messages(nil)
 			for _, result := range turn.Results {
 				call := result.Call
 				input = append(input, map[string]any{"type": "function_call", "call_id": call.ID, "name": call.Name, "arguments": call.Arguments}, map[string]any{"type": "function_call_output", "call_id": call.ID, "output": result.Output})

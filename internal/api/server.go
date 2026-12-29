@@ -2,9 +2,11 @@ package api
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
 	"os"
@@ -19,6 +21,7 @@ import (
 	"modellens/internal/probe"
 	"modellens/internal/provider"
 	"modellens/internal/runner"
+	"modellens/internal/scheduler"
 	"modellens/internal/store"
 )
 
@@ -27,17 +30,19 @@ type Server struct {
 	client      *provider.Client
 	fpMgr       *probe.FingerprintManager
 	runner      *runner.Runner
+	plans       *scheduler.Scheduler
 	logger      *logger.Logger
 	isolatedDir string
 	staticFS    fs.FS
 }
 
-func NewServer(st *store.Store, client *provider.Client, fpMgr *probe.FingerprintManager, rn *runner.Runner, lg *logger.Logger, isolatedDir string, staticFS fs.FS) *Server {
+func NewServer(st *store.Store, client *provider.Client, fpMgr *probe.FingerprintManager, rn *runner.Runner, plans *scheduler.Scheduler, lg *logger.Logger, isolatedDir string, staticFS fs.FS) *Server {
 	return &Server{
 		store:       st,
 		client:      client,
 		fpMgr:       fpMgr,
 		runner:      rn,
+		plans:       plans,
 		logger:      lg,
 		isolatedDir: isolatedDir,
 		staticFS:    staticFS,
@@ -61,6 +66,21 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/audits", s.handleStartAudit)
 	mux.HandleFunc("GET /api/audits/{id}/events", s.handleAuditEvents)
 	mux.HandleFunc("POST /api/audits/{id}/cancel", s.handleCancelAudit)
+
+	mux.HandleFunc("POST /api/advanced-tests", s.handleAdvanced)
+	mux.HandleFunc("GET /api/advanced-tests", s.handleAdvanced)
+	mux.HandleFunc("GET /api/advanced-tests/{id}", s.handleAdvanced)
+	mux.HandleFunc("DELETE /api/advanced-tests/{id}", s.handleAdvanced)
+	mux.HandleFunc("GET /api/advanced-tests/{id}/events", s.handleAuditEvents)
+	mux.HandleFunc("POST /api/advanced-tests/{id}/cancel", s.handleCancelAudit)
+
+	mux.HandleFunc("GET /api/schedules", s.handleSchedules)
+	mux.HandleFunc("POST /api/schedules", s.handleSchedules)
+	mux.HandleFunc("PUT /api/schedules/{id}", s.handleSchedules)
+	mux.HandleFunc("DELETE /api/schedules/{id}", s.handleSchedules)
+	mux.HandleFunc("POST /api/schedules/{id}/toggle", s.handleSchedules)
+	mux.HandleFunc("POST /api/schedules/{id}/run-now", s.handleSchedules)
+	mux.HandleFunc("GET /api/schedules/{id}/runs", s.handleSchedules)
 
 	mux.HandleFunc("GET /api/records", s.handleListRecords)
 	mux.HandleFunc("GET /api/records/{id}", s.handleGetRecord)
@@ -295,8 +315,99 @@ func (s *Server) handleStartAudit(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusAccepted, map[string]string{"runId": runID})
 }
 
+func (s *Server) handleAdvanced(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var result any
+	var err error
+	switch r.Method {
+	case http.MethodPost:
+		var request runner.AdvancedRequest
+		if json.NewDecoder(r.Body).Decode(&request) != nil {
+			writeJSON(w, 400, map[string]string{"error": "invalid JSON"})
+			return
+		}
+		runID, startErr := s.runner.StartAdvanced(request)
+		if startErr != nil {
+			writeJSON(w, 400, map[string]string{"error": startErr.Error()})
+			return
+		}
+		result = map[string]string{"runId": runID}
+	case http.MethodDelete:
+		err = s.store.DeleteAdvancedRun(id)
+		result = map[string]bool{"ok": true}
+	default:
+		if id == "" {
+			result, err = s.store.ListAdvancedRuns()
+		} else {
+			result, err = s.store.GetAdvancedRun(id)
+		}
+	}
+	writeResult(w, result, err)
+}
+
+func writeResult(writer http.ResponseWriter, result any, err error) {
+	if err == nil {
+		writeJSON(writer, 200, result)
+		return
+	}
+	status := http.StatusInternalServerError
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		status = http.StatusNotFound
+	case errors.Is(err, scheduler.ErrBusy), errors.Is(err, scheduler.ErrLimit):
+		status = http.StatusConflict
+	}
+	writeJSON(writer, status, map[string]string{"error": err.Error()})
+}
+
+func (s *Server) handleSchedules(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var result any
+	var err error
+	switch r.Pattern {
+	case "GET /api/schedules":
+		result, err = s.store.ListSchedules()
+	case "GET /api/schedules/{id}/runs":
+		result, err = s.store.ListScheduleRuns(id)
+	case "DELETE /api/schedules/{id}":
+		err = s.plans.Delete(id)
+		result = map[string]bool{"ok": true}
+	case "POST /api/schedules/{id}/toggle":
+		result, err = s.plans.Toggle(id)
+	case "POST /api/schedules/{id}/run-now":
+		err = s.plans.RunNow(id)
+		result = map[string]any{"ok": true, "message": "已开始采样"}
+	default:
+		input := store.Schedule{FPRounds: 1, CheckHealth: true, Enabled: true}
+		var raw map[string]json.RawMessage
+		body, decodeErr := io.ReadAll(r.Body)
+		if decodeErr != nil || json.Unmarshal(body, &raw) != nil || json.Unmarshal(body, &input) != nil {
+			writeJSON(w, 400, map[string]string{"error": "invalid JSON"})
+			return
+		}
+		if _, ok := raw["checkHealth"]; !ok {
+			input.CheckHealth = true
+		}
+		result, err = s.plans.Save(id, input)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			writeJSON(w, 400, map[string]string{"error": err.Error()})
+			return
+		}
+	}
+	writeResult(w, result, err)
+}
+
+func advancedRoute(request *http.Request) bool {
+	return strings.Contains(request.Pattern, "/advanced-tests/")
+}
+
 func (s *Server) handleAuditEvents(w http.ResponseWriter, r *http.Request) {
 	runID := r.PathValue("id")
+	advanced := advancedRoute(r)
+	if advanced != strings.HasPrefix(runID, "adv_") {
+		writeJSON(w, 404, map[string]string{"error": "run not found"})
+		return
+	}
 	ch, backlog, done, found := s.runner.Subscribe(runID)
 	if !found {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "run not found"})
@@ -315,7 +426,11 @@ func (s *Server) handleAuditEvents(w http.ResponseWriter, r *http.Request) {
 
 	controller := http.NewResponseController(w)
 	send := func(ev runner.Event) bool {
-		b, err := json.Marshal(ev)
+		var data any = ev
+		if advanced {
+			data = ev.Payload
+		}
+		b, err := json.Marshal(data)
 		if err != nil || r.Context().Err() != nil {
 			return false
 		}
@@ -346,7 +461,7 @@ func (s *Server) handleAuditEvents(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleCancelAudit(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	ok := s.runner.Cancel(id)
+	ok := advancedRoute(r) == strings.HasPrefix(id, "adv_") && s.runner.Cancel(id)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": ok})
 }
 
