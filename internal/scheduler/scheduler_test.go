@@ -1,0 +1,179 @@
+package scheduler
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"modellens/internal/logger"
+	"modellens/internal/provider"
+	"modellens/internal/runner"
+	"modellens/internal/store"
+)
+
+func newSchedulerFixture(t *testing.T, handler http.Handler) (*Scheduler, *store.Store, store.Channel, *httptest.Server) {
+	t.Helper()
+	server := httptest.NewServer(handler)
+	st, err := store.Open(t.TempDir())
+	if err != nil {
+		server.Close()
+		t.Fatal(err)
+	}
+	channel, err := st.CreateChannel(store.Channel{
+		Name: "test", Brand: "openai", Proto: provider.ProtoOpenAI,
+		BaseURL: server.URL, Models: []string{"test-model"}, TimeoutSec: 5,
+	})
+	if err != nil {
+		st.Close()
+		server.Close()
+		t.Fatal(err)
+	}
+	log, err := logger.New(t.TempDir())
+	if err != nil {
+		st.Close()
+		server.Close()
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { log.Close(); st.Close(); server.Close() })
+	rn := runner.New(st, provider.NewClient(), nil, log)
+	return New(st, rn), st, channel, server
+}
+
+func sseHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/event-stream")
+	fmt.Fprint(w, "data: {\"id\":\"chat-1\",\"object\":\"chat.completion.chunk\",\"model\":\"test-model\",\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\n")
+	fmt.Fprint(w, "data: {\"id\":\"chat-1\",\"object\":\"chat.completion.chunk\",\"choices\":[],\"usage\":{\"prompt_tokens\":2,\"completion_tokens\":1,\"total_tokens\":3}}\n\n")
+	fmt.Fprint(w, "data: [DONE]\n\n")
+}
+
+func createPlan(t *testing.T, scheduler *Scheduler, channel store.Channel, maxRuns int) store.Schedule {
+	t.Helper()
+	plan, err := scheduler.Save("", store.Schedule{
+		Name: "nightly", ChannelID: channel.ID, Model: "test-model", Effort: "low",
+		IntervalMinutes: 5, MaxRuns: maxRuns, Enabled: true, CheckHealth: false,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return plan
+}
+
+func waitForSchedule(t *testing.T, st *store.Store, id string, predicate func(store.Schedule) bool) store.Schedule {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		plan, err := st.GetSchedule(id)
+		if err == nil && predicate(plan) {
+			return plan
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	plan, err := st.GetSchedule(id)
+	t.Fatalf("schedule did not reach expected state: %+v (%v)", plan, err)
+	return plan
+}
+
+func TestSchedulerCreationAndRunNow(t *testing.T) {
+	scheduler, st, channel, _ := newSchedulerFixture(t, http.HandlerFunc(sseHandler))
+	if scheduler == nil || scheduler.store != st || scheduler.runner == nil || scheduler.running == nil {
+		t.Fatalf("invalid scheduler: %+v", scheduler)
+	}
+	plan := createPlan(t, scheduler, channel, 0)
+	if err := scheduler.RunNow(plan.ID); err != nil {
+		t.Fatalf("run now: %v", err)
+	}
+	got := waitForSchedule(t, st, plan.ID, func(p store.Schedule) bool { return p.CompletedRuns == 1 && p.LastStatus != "running" })
+	if got.LastStatus != "ok" || got.CompletedRuns != 1 || got.Enabled == false {
+		t.Fatalf("unexpected completed plan: %+v", got)
+	}
+}
+
+func TestSchedulerOverlapPrevention(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-started:
+		default:
+			close(started)
+		}
+		<-release
+		sseHandler(w, r)
+	})
+	scheduler, st, channel, _ := newSchedulerFixture(t, handler)
+	plan := createPlan(t, scheduler, channel, 0)
+	if err := scheduler.RunNow(plan.ID); err != nil {
+		t.Fatalf("first run now: %v", err)
+	}
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("first run did not reach endpoint")
+	}
+	if err := scheduler.RunNow(plan.ID); !errors.Is(err, ErrBusy) {
+		t.Fatalf("overlap error = %v, want %v", err, ErrBusy)
+	}
+	close(release)
+	waitForSchedule(t, st, plan.ID, func(p store.Schedule) bool { return p.CompletedRuns == 1 && p.LastStatus != "running" })
+}
+
+func TestSchedulerMaxRunsAutoDisablesAndPersistsRun(t *testing.T) {
+	scheduler, st, channel, _ := newSchedulerFixture(t, http.HandlerFunc(sseHandler))
+	plan := createPlan(t, scheduler, channel, 1)
+	if err := scheduler.RunNow(plan.ID); err != nil {
+		t.Fatalf("run now: %v", err)
+	}
+	got := waitForSchedule(t, st, plan.ID, func(p store.Schedule) bool { return p.CompletedRuns == 1 && p.LastStatus != "running" })
+	if got.Enabled {
+		t.Fatalf("plan remained enabled after max runs: %+v", got)
+	}
+	if got.NextRunAt != "" {
+		t.Fatalf("exhausted plan has next run: %q", got.NextRunAt)
+	}
+	runs, err := st.ListScheduleRuns(plan.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(runs) != 1 || runs[0].ScheduleID != plan.ID || runs[0].Status != "ok" || runs[0].RecordID == "" {
+		t.Fatalf("persisted runs: %+v", runs)
+	}
+	if err := scheduler.RunNow(plan.ID); !errors.Is(err, ErrLimit) {
+		t.Fatalf("second run error = %v, want %v", err, ErrLimit)
+	}
+}
+
+func TestSchedulerScheduleRunPersistence(t *testing.T) {
+	scheduler, st, channel, _ := newSchedulerFixture(t, http.HandlerFunc(sseHandler))
+	plan := createPlan(t, scheduler, channel, 0)
+	if err := scheduler.RunNow(plan.ID); err != nil {
+		t.Fatal(err)
+	}
+	waitForSchedule(t, st, plan.ID, func(p store.Schedule) bool { return p.CompletedRuns == 1 && p.LastStatus != "running" })
+	runs, err := st.ListScheduleRuns(plan.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(runs) != 1 {
+		t.Fatalf("got %d schedule runs, want 1", len(runs))
+	}
+	if runs[0].CreatedAt == "" || runs[0].ID == "" || runs[0].Status == "" {
+		t.Fatalf("incomplete schedule run: %+v", runs[0])
+	}
+}
+
+func TestSchedulerRunContextStops(t *testing.T) {
+	scheduler, _, _, _ := newSchedulerFixture(t, http.HandlerFunc(sseHandler))
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	done := make(chan struct{})
+	go func() { scheduler.Run(ctx); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("scheduler did not stop")
+	}
+}
