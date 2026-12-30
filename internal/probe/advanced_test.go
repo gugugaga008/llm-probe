@@ -270,6 +270,55 @@ func (transport tokenizerTransport) RoundTrip(request *http.Request) (*http.Resp
 	return transport(request)
 }
 
+func TestMultiNeedleLengthsAndTimeouts(t *testing.T) {
+	for _, tc := range []struct {
+		length                      string
+		tokens, configured, timeout int
+	}{
+		{"4k", 4096, 45, 45}, {"16k", 16384, 45, 45}, {"32k", 32768, 45, 45},
+		{"64k", 65536, 45, 45}, {"128k", 131072, 45, 45},
+		{"", 262144, 0, 300}, {"256k", 262144, 60, 300}, {"512k", 524288, 60, 600},
+		{"1m", 1048576, 60, 900}, {"1m", 1048576, 1200, 1200},
+	} {
+		t.Run(fmt.Sprintf("%s/%d", tc.length, tc.configured), func(t *testing.T) {
+			if got := ContextTokens(tc.length); got != tc.tokens {
+				t.Fatalf("tokens=%d want %d", got, tc.tokens)
+			}
+			synctest.Test(t, func(t *testing.T) {
+				client := provider.NewClient()
+				client.HTTP.Transport = tokenizerTransport(func(request *http.Request) (*http.Response, error) {
+					deadline, ok := request.Context().Deadline()
+					if !ok || time.Until(deadline) != time.Duration(tc.timeout)*time.Second {
+						t.Errorf("unexpected timeout: %v", time.Until(deadline))
+					}
+					var body map[string]any
+					if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
+						return nil, err
+					}
+					prompt := (&advancedMock{}).prompt(body)
+					records := strings.Count(prompt, "\nRecord ")
+					if records != (tc.tokens-200)/14 || strings.Count(prompt, "\nNotice ") != 6 {
+						t.Errorf("unexpected document: %d records", records)
+					}
+					for index, depth := range []int{5, 20, 40, 65, 85, 95} {
+						prefix, _, found := strings.Cut(prompt, fmt.Sprintf("\nNotice %d:", index+1))
+						if !found || strings.Count(prefix, "\nRecord ") != records*depth/100 {
+							t.Errorf("misplaced notice %d at %d%%", index+1, depth)
+						}
+					}
+					payload := `{"choices":[{"message":{"content":"{}"}}]}`
+					return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(payload))}, nil
+				})
+				cfg := provider.ChannelConfig{Proto: provider.ProtoOpenAI, BaseURL: "https://example.test", TimeoutSec: tc.configured}
+				result := RunMultiNeedle(t.Context(), client, cfg, "test", "off", tc.length)
+				if result.Raw != "{}" {
+					t.Fatalf("expected only reply in raw, got %d bytes", len(result.Raw))
+				}
+			})
+		})
+	}
+}
+
 func TestTokenizerFingerprintScheduling(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		const latency = 20 * time.Second

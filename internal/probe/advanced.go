@@ -26,8 +26,13 @@ func AdvancedName(key string) string {
 	return map[string]string{"tokenizer": "词表精准核验", "multi_needle": "长上下文多针推理", "ifbench": "精细多约束遵循", "multi_if": "多轮连续修改"}[key]
 }
 
+const DefaultContextLen = "256k"
+
 func ContextTokens(length string) int {
-	return 1024 * map[string]int{"4k": 4, "16k": 16, "32k": 32, "64k": 64, "128k": 128}[length]
+	return 1024 * map[string]int{
+		"4k": 4, "16k": 16, "32k": 32, "64k": 64,
+		"128k": 128, "256k": 256, "512k": 512, "1m": 1024,
+	}[cmp.Or(length, DefaultContextLen)]
 }
 
 type advancedProbe struct {
@@ -292,9 +297,11 @@ func needleDocument(tokens int) (string, map[string]int) {
 	nodes := []string{"cache", "storage", "network", "database", "backup", "relay"}
 	states := []string{"normal load and stable memory usage", "stable load and normal disk usage", "normal traffic and stable queue size"}
 	lines := (tokens - 200) / 14
+	doc.Grow(lines * 72)
+	depths := [...]int{5, 20, 40, 65, 85, 95}
 	position := 0
 	for line := 0; line < lines; line++ {
-		if position < len(facts) && line == lines*[]int{5, 20, 40, 65, 85, 95}[position]/100 {
+		if position < len(facts) && line == lines*depths[position]/100 {
 			fmt.Fprintf(&doc, "Notice %d: %s\n", position+1, facts[position])
 			position++
 		}
@@ -305,15 +312,21 @@ func needleDocument(tokens int) (string, map[string]int) {
 }
 
 func RunMultiNeedle(ctx context.Context, client *provider.Client, config provider.ChannelConfig, model, effort, length string) store.AdvancedTestItem {
-	test := newAdvanced(ctx, client, config, "multi_needle", model, effort)
-	if length == "" {
-		length = "16k"
+	tokens := ContextTokens(length)
+	switch {
+	case tokens >= 1024*1024:
+		config.TimeoutSec = max(config.TimeoutSec, 900)
+	case tokens >= 512*1024:
+		config.TimeoutSec = max(config.TimeoutSec, 600)
+	case tokens >= 256*1024:
+		config.TimeoutSec = max(config.TimeoutSec, 300)
 	}
-	if ContextTokens(length) == 0 {
+	test := newAdvanced(ctx, client, config, "multi_needle", model, effort)
+	if tokens == 0 {
 		test.Status, test.Summary = "skipped", "上下文长度无效。"
 		return test.finish()
 	}
-	prompt, want := needleDocument(ContextTokens(length))
+	prompt, want := needleDocument(tokens)
 	response, ok := test.ask(prompt, nil)
 	if !ok {
 		return test.finish()

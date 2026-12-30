@@ -1084,6 +1084,7 @@ export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lo
                 channels={channels}
                 initialChannelId={selectedChannelId}
                 initialModel={selectedModel}
+                initialContextLen="256k"
                 notify={notify}
               />
             ) : view === 'schedules' ? (

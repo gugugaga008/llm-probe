@@ -449,6 +449,7 @@ func (s *Server) handleAuditEvents(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no")
 
 	controller := http.NewResponseController(w)
 	send := func(ev runner.Event) bool {
@@ -473,10 +474,16 @@ func (s *Server) handleAuditEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	keepAlive := time.NewTicker(20 * time.Second)
+	defer keepAlive.Stop()
 	for {
 		select {
 		case <-r.Context().Done():
 			return
+		case <-keepAlive.C:
+			if _, err := fmt.Fprint(w, ": keep-alive\n\n"); err != nil || controller.Flush() != nil {
+				return
+			}
 		case ev, open := <-ch:
 			if !open || !send(ev) {
 				return

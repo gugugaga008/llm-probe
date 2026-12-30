@@ -46,6 +46,34 @@ func newTestBackend(t *testing.T) *Server {
 	return NewServer(st, client, fpMgr, rn, scheduler.New(st, rn), lg, dir, nil)
 }
 
+func TestAdvancedContextDefault(t *testing.T) {
+	backend := newTestBackend(t)
+	upstream := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		fmt.Fprint(writer, `{"choices":[{"message":{"content":"{}"}}]}`)
+	}))
+	defer upstream.Close()
+	channel, err := backend.store.CreateChannel(store.Channel{Name: "test", Proto: provider.ProtoOpenAI, BaseURL: upstream.URL, Models: []string{"test"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	handler := backend.Handler()
+	payload := fmt.Sprintf(`{"channelId":%q,"model":"test","tests":["multi_needle"]}`, channel.ID)
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequestWithContext(ctx, http.MethodPost, "/api/advanced-tests", strings.NewReader(payload)))
+	var started struct{ RunID string }
+	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &started) != nil || started.RunID == "" {
+		t.Fatalf("start: %s", response.Body.String())
+	}
+	defer backend.runner.Cancel(started.RunID)
+	events := httptest.NewRecorder()
+	handler.ServeHTTP(events, httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/advanced-tests/"+started.RunID+"/events", nil))
+	if !strings.Contains(events.Body.String(), `"contextLen":"256k"`) || !strings.Contains(events.Body.String(), "event: adv_completed") {
+		t.Fatalf("missing completed run with default context: %s", events.Body.String())
+	}
+}
+
 func TestRetrySupersedesActiveDrawing(t *testing.T) {
 	backend := newTestBackend(t)
 	deadline, cancel := context.WithTimeout(t.Context(), 5*time.Second)

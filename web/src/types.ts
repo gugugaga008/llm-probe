@@ -4,7 +4,8 @@ export type PelicanMode = '2d' | '3d' | 'both' | 'off';
 export type DrawPromptMode = 'random' | 'pelican';
 export type ViewName = 'home' | 'compare' | 'history' | 'channels' | 'settings' | 'report' | 'advanced' | 'schedules';
 export type AdvancedTestKey = 'tokenizer' | 'multi_needle' | 'ifbench' | 'multi_if';
-export type ContextLenOption = '4k' | '16k' | '32k' | '64k' | '128k';
+export const CONTEXT_LENGTHS = ['4k', '16k', '32k', '64k', '128k', '256k', '512k', '1m'] as const;
+export type ContextLenOption = typeof CONTEXT_LENGTHS[number];
 
 export interface AdvancedSubCheck {
   label: string;

@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
+import { ModalMask } from '../components/ModalMask';
 import type { AdvancedRun, AdvancedTestItem, AdvancedTestKey, Channel, ContextLenOption, Effort } from '../types';
-import { EFFORT_LABELS } from '../types';
+import { CONTEXT_LENGTHS, EFFORT_LABELS } from '../types';
 
 const TESTS: { key: AdvancedTestKey; name: string; description: string; meta?: string }[] = [
   { key: 'tokenizer', name: '词表精准核验', description: '检查多语种词表与计数一致性', meta: '离线主流词表对照 · 无需官方 Key' },
@@ -9,7 +10,14 @@ const TESTS: { key: AdvancedTestKey; name: string; description: string; meta?: s
   { key: 'ifbench', name: '精细多约束遵循', description: '验证格式、边界和多项约束的遵循', meta: '3 道动态题 · 全自动逐条校验' },
   { key: 'multi_if', name: '多轮连续修改', description: '观察连续指令下的修改保持能力', meta: '3 轮连续对话 · 核验局部防误改' },
 ];
-const CONTEXTS: ContextLenOption[] = ['4k', '16k', '32k', '64k', '128k'];
+function highContext(value: ContextLenOption) {
+  return value === '512k' || value === '1m';
+}
+
+interface PendingContext {
+  length: ContextLenOption;
+  retry?: { tests: AdvancedTestKey[]; run: AdvancedRun };
+}
 const statusLabel: Record<string, string> = { waiting: '等待', running: '测试中', ok: '正常', warn: '留意', bad: '异常', skipped: '已跳过' };
 
 function resultStatus(item: AdvancedTestItem) {
@@ -37,14 +45,15 @@ function ElapsedTime() {
   return <span>已用时 {seconds}s</span>;
 }
 
-interface AdvancedViewProps { channels: Channel[]; initialChannelId: string; initialModel: string; notify: (msg: string, type?: 'ok' | 'warn' | 'info') => void; }
+interface AdvancedViewProps { channels: Channel[]; initialChannelId: string; initialModel: string; initialContextLen: ContextLenOption; notify: (msg: string, type?: 'ok' | 'warn' | 'info') => void; }
 
-export function AdvancedView({ channels, initialChannelId, initialModel, notify }: AdvancedViewProps) {
+export function AdvancedView({ channels, initialChannelId, initialModel, initialContextLen, notify }: AdvancedViewProps) {
   const [channelId, setChannelId] = useState(initialChannelId || channels[0]?.id || '');
   const selectedChannel = channels.find((channel) => channel.id === channelId);
   const [model, setModel] = useState(initialModel || selectedChannel?.models[0] || '');
   const [effort, setEffort] = useState<Effort>('medium');
-  const [contextLen, setContextLen] = useState<ContextLenOption>('16k');
+  const [contextLen, setContextLen] = useState(initialContextLen);
+  const [pendingContext, setPendingContext] = useState<PendingContext | null>(null);
   const [selectedTests, setSelectedTests] = useState<AdvancedTestKey[]>(() => TESTS.map((test) => test.key));
   const [run, setRun] = useState<AdvancedRun | null>(null);
   const [history, setHistory] = useState<AdvancedRun[]>([]);
@@ -71,16 +80,22 @@ export function AdvancedView({ channels, initialChannelId, initialModel, notify 
     setCancelling(false);
     setStage(message);
   };
-  const start = async (tests = selectedTests, retryRun?: AdvancedRun | null) => {
+  const start = async (tests = selectedTests, retryRun?: AdvancedRun | null, confirmed = false) => {
     if (running || !tests.length) return;
     const target = retryRun ? {
       channelId: retryRun.channelId,
       model: retryRun.model,
       effort: retryRun.effort,
-      contextLen: CONTEXTS.find((value) => value === retryRun.contextLen) ?? contextLen,
+      contextLen: tests.includes('multi_needle')
+        ? CONTEXT_LENGTHS.find((value) => value === retryRun.contextLen) ?? initialContextLen
+        : contextLen,
     } : { channelId, model, effort, contextLen };
     if (!channels.some((channel) => channel.id === target.channelId && channel.models.includes(target.model))) {
       notify('中转站或模型不可用，请重新选择', 'warn');
+      return;
+    }
+    if (retryRun && tests.includes('multi_needle') && highContext(target.contextLen) && !confirmed) {
+      setPendingContext({ length: target.contextLen, retry: { tests, run: retryRun } });
       return;
     }
     pendingHistoryId.current = null;
@@ -187,7 +202,16 @@ export function AdvancedView({ channels, initialChannelId, initialModel, notify 
           <div className="advanced-context">
             {test.key === 'multi_needle' ? <>
               <span>上下文</span>
-              <div className="seg">{CONTEXTS.map((value) => <button key={value} disabled={running} aria-pressed={contextLen === value} className={`seg-b ${contextLen === value ? 'active' : ''}`} onClick={() => setContextLen(value)}>{value.toUpperCase()}</button>)}</div>
+              <div className="context-pills" role="group" aria-label="上下文长度">
+                {CONTEXT_LENGTHS.map((value) => (
+                  <button key={value} type="button" disabled={running} aria-pressed={contextLen === value}
+                    className={`seg-b ${contextLen === value ? 'active' : ''}`}
+                    onClick={() => highContext(value) ? setPendingContext({ length: value }) : setContextLen(value)}>
+                    {value.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+              {highContext(contextLen) && <span role="status" className="context-warning">{contextLen.toUpperCase()} 输入费用较高，预填充可能需要几分钟。</span>}
             </> : test.meta}
           </div>
         </div>;
@@ -208,6 +232,24 @@ export function AdvancedView({ channels, initialChannelId, initialModel, notify 
         </div>
       </div>
     </section>
+    {pendingContext && (
+      <ModalMask label="确认长上下文测试" onClose={() => setPendingContext(null)}>
+        <section className="modal-panel context-confirm">
+          <div className="modal-head"><strong>使用 {pendingContext.length.toUpperCase()} 上下文？</strong></div>
+          <p>本次多针测试将发送约 {pendingContext.length.toUpperCase()} 个输入 Token，费用较高。预填充可能需要几分钟，期间不会收到回复。</p>
+          <p>请确认模型的上下文窗口能容纳输入和输出，否则请求可能被拒绝或截断。</p>
+          <div className="modal-foot">
+            <button className="btn-line" onClick={() => setPendingContext(null)}>取消</button>
+            <button className="btn-cta" onClick={() => {
+              const { length, retry } = pendingContext;
+              setPendingContext(null);
+              if (retry) void start(retry.tests, retry.run, true);
+              else setContextLen(length);
+            }}>{pendingContext.retry ? '确认并重试' : `确认使用 ${pendingContext.length.toUpperCase()}`}</button>
+          </div>
+        </section>
+      </ModalMask>
+    )}
     {running && <div className="advanced-progress">{selectedTests.map((key) => {
       const item = liveItems[key] ?? 'waiting';
       const { status, label } = typeof item === 'string' ? { status: item, label: statusLabel[item] } : resultStatus(item);

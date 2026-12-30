@@ -811,8 +811,11 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .advanced-check { width: 18px; height: 18px; border: 1px solid var(--line-2); border-radius: 4px; display: grid; place-items: center; flex: 0 0 auto; font-size: 0.75rem; transition: background-color var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease); }
 .advanced-check.checked { background: var(--cta-bg); border-color: var(--cta-bg); color: var(--cta-fg); }
 .advanced-context { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 29px; margin-left: 28px; color: var(--ink-3); font-size: 0.75rem; }
-.advanced-context .seg { position: relative; }
-.advanced-context .seg-b { padding-inline: 7px; }
+.context-pills { position: relative; display: flex; flex-wrap: wrap; gap: 4px; }
+.context-pills .seg-b { padding-inline: 7px; border: 1px solid var(--line-2); border-radius: 7px; }
+.context-warning { flex-basis: 100%; color: var(--warn); }
+.context-confirm { max-width: 440px; }
+.context-confirm p { font-size: 0.88rem; line-height: 1.65; color: var(--ink-2); margin-top: 10px; }
 @container (max-width: 800px) {
   .advanced-context { margin-left: 0; }
   .advanced-context .seg-b { padding-inline: 5px; }

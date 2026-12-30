@@ -30,7 +30,7 @@ func (rn *Runner) StartAdvanced(req AdvancedRequest) (string, error) {
 		}
 	}
 	if req.ContextLen == "" {
-		req.ContextLen = "16k"
+		req.ContextLen = probe.DefaultContextLen
 	}
 	if probe.ContextTokens(req.ContextLen) == 0 {
 		return "", fmt.Errorf("上下文长度无效")
