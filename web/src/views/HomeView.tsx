@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { AuditOptions, AuditRecord, AuditStage, Channel, DrawPool, DrawPromptMode, Effort, HealthCheckItem, LibraryInfo, PelicanMode, ProxyConfig, RefModel } from '../types';
+import type { AdvancedTestKey, AuditOptions, AuditRecord, AuditStage, Channel, ContextLenOption, DrawPool, DrawPromptMode, Effort, HealthCheckItem, LibraryInfo, PelicanMode, ProxyConfig, RefModel } from '../types';
 import { formatTps, verdictLabel } from '../utils/audit';
 import { AuditProgress } from '../components/AuditProgress';
 import { TargetModelPicker } from '../components/TargetModelPicker';
@@ -547,6 +547,32 @@ export function HomeView({
                 <PrincipleShortcut topic="tools" />
               </label>
             </div>
+          </div>
+
+          <div className="advanced-inline-strip" aria-label="高级专项">
+            {([
+              ['tokenizer', '词表精准核验', 'tokenizer'],
+              ['multi_needle', '长上下文多针推理', 'multi_needle'],
+              ['ifbench', '精细多约束遵循', 'ifbench'],
+              ['multi_if', '多轮连续修改', 'multi_if'],
+            ] as Array<[AdvancedTestKey, string, string]>).map(([key, label, topic]) => (
+              <label className="chk" key={key}>
+                <input
+                  type="checkbox"
+                  checked={opts.advancedTests.includes(key)}
+                  disabled={isRunning}
+                  onChange={(e) => onChangeOpts({ advancedTests: e.target.checked ? [...opts.advancedTests, key] : opts.advancedTests.filter((item) => item !== key) })}
+                />
+                {label} <PrincipleShortcut topic={topic as never} />
+              </label>
+            ))}
+            {opts.advancedTests.includes('multi_needle') && (
+              <div className="seg" aria-label="上下文长度">
+                {(['4k', '16k', '32k', '64k', '128k', '256k', '512k', '1m'] as ContextLenOption[]).map((length) => (
+                  <button key={length} className={`seg-b ${opts.contextLength === length ? 'active' : ''}`} onClick={() => onChangeOpts({ contextLength: length })}>{length.toUpperCase()}</button>
+                ))}
+              </div>
+            )}
           </div>
 
           {opts.pelicanMode !== 'off' && opts.drawPromptMode === 'random' && (

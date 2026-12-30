@@ -200,6 +200,8 @@ export interface AuditRecord {
   pelican3dHtml: string;
   pelican3dTime: number;
   pelican3dError?: string;
+  advancedTests?: AdvancedTestItem[];
+  contextLength?: string;
   createdAt: string;
 }
 
@@ -292,6 +294,8 @@ export interface AuditOptions {
   pelicanMode: PelicanMode;
   drawPromptMode: DrawPromptMode;
   drawPromptTitle?: string;
+  advancedTests: AdvancedTestKey[];
+  contextLength: ContextLenOption;
 }
 
 export interface RefModel {

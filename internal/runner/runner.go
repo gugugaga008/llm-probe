@@ -16,19 +16,21 @@ import (
 )
 
 type AuditRequest struct {
-	ChannelID       string `json:"channelId"`
-	Model           string `json:"model"`
-	ExpectedModel   string `json:"expectedModel"`
-	Effort          string `json:"effort"`
-	SpeedRounds     int    `json:"speedRounds"`
-	FPRounds        int    `json:"fpRounds"`
-	FPForceLow      bool   `json:"fpForceLow"`
-	Tokenizer       bool   `json:"tokenizer"`
-	CheckHealth     *bool  `json:"checkHealth"`
-	CheckTools      bool   `json:"checkTools"`
-	PelicanMode     string `json:"pelicanMode"`
-	DrawPromptMode  string `json:"drawPromptMode"`
-	DrawPromptTitle string `json:"drawPromptTitle"`
+	ChannelID       string   `json:"channelId"`
+	Model           string   `json:"model"`
+	ExpectedModel   string   `json:"expectedModel"`
+	Effort          string   `json:"effort"`
+	SpeedRounds     int      `json:"speedRounds"`
+	FPRounds        int      `json:"fpRounds"`
+	FPForceLow      bool     `json:"fpForceLow"`
+	Tokenizer       bool     `json:"tokenizer"`
+	CheckHealth     *bool    `json:"checkHealth"`
+	CheckTools      bool     `json:"checkTools"`
+	PelicanMode     string   `json:"pelicanMode"`
+	DrawPromptMode  string   `json:"drawPromptMode"`
+	DrawPromptTitle string   `json:"drawPromptTitle"`
+	AdvancedTests   []string `json:"advancedTests,omitempty"`
+	ContextLength   string   `json:"contextLength,omitempty"`
 }
 
 type Event struct {
@@ -137,7 +139,7 @@ func (rn *Runner) Start(req AuditRequest) (string, error) {
 	if req.Effort == "" {
 		req.Effort = "high"
 	}
-	if req.SpeedRounds <= 0 {
+	if req.SpeedRounds <= 0 && len(req.AdvancedTests) == 0 {
 		req.SpeedRounds = 1
 	}
 	req.FPRounds = max(0, min(req.FPRounds, 3))
@@ -146,6 +148,19 @@ func (rn *Runner) Start(req AuditRequest) (string, error) {
 	}
 	if req.DrawPromptMode != probe.DrawModePelican {
 		req.DrawPromptMode = probe.DrawModeRandom
+	}
+	for index, key := range req.AdvancedTests {
+		if probe.AdvancedName(key) == "" || slices.Contains(req.AdvancedTests[:index], key) {
+			return "", fmt.Errorf("invalid advanced test: %s", key)
+		}
+	}
+	if len(req.AdvancedTests) > 0 {
+		if req.ContextLength == "" {
+			req.ContextLength = probe.DefaultContextLen
+		}
+		if probe.ContextTokens(req.ContextLength) == 0 {
+			return "", fmt.Errorf("invalid context length")
+		}
 	}
 	runID := fmt.Sprintf("run_%d", time.Now().UnixNano())
 	ctx, cancel := context.WithCancel(context.Background())
@@ -246,7 +261,7 @@ func (rn *Runner) execute(ctx context.Context, ar *activeRun, ch store.Channel, 
 		ID: fmt.Sprintf("rec_%d", time.Now().UnixNano()), ChannelID: ch.ID, ChannelName: ch.Name, Brand: ch.Brand, CustomIcon: ch.CustomIcon,
 		Proto: ch.Proto, BaseURL: ch.BaseURL, DeclaredModel: req.Model, ExpectedModel: req.ExpectedModel, EffortUsed: req.Effort,
 		StreamSmooth: true, TokenizerOK: true, FPStatus: "skipped", FPSprite: ch.Brand, FPVerdict: "未检测指纹", CacheHitPct: -1,
-		PelicanMode: req.PelicanMode, DrawPromptMode: drawSpec.Mode, DrawPromptTitle: drawSpec.Title, CreatedAt: time.Now().Format(time.RFC3339),
+		PelicanMode: req.PelicanMode, DrawPromptMode: drawSpec.Mode, DrawPromptTitle: drawSpec.Title, ContextLength: req.ContextLength, CreatedAt: time.Now().Format(time.RFC3339),
 	}
 	rn.logger.Info("audit", fmt.Sprintf("开始检测 [%s] %s", ch.Name, req.Model), map[string]any{
 		"runId": ar.id, "proto": ch.Proto, "expectedModel": req.ExpectedModel, "effort": req.Effort, "drawMode": drawSpec.Mode, "drawTitle": drawSpec.Title,
@@ -260,7 +275,17 @@ func (rn *Runner) execute(ctx context.Context, ar *activeRun, ch store.Channel, 
 		usageMu.Unlock()
 	})
 	ar.stage("speed", "正在测量回复速度…")
-	speed, speedErr := probe.RunSpeed(ctx, client, cfg, req.Model, req.Effort, req.SpeedRounds, nil)
+	coreSpeed := req.SpeedRounds > 0
+	coreChecks := req.FPRounds > 0 || req.CheckHealth == nil || *req.CheckHealth || req.CheckTools
+	if !coreSpeed && !coreChecks && len(pending) == 0 && len(req.AdvancedTests) == 0 {
+		ar.emit("error", map[string]any{"error": "at least one check must be enabled"})
+		return
+	}
+	var speed probe.SpeedResult
+	var speedErr error
+	if coreSpeed {
+		speed, speedErr = probe.RunSpeed(ctx, client, cfg, req.Model, req.Effort, req.SpeedRounds, nil)
+	}
 	if ctx.Err() != nil {
 		ar.emit("cancelled", map[string]any{"message": "已取消本次检测"})
 		return
@@ -269,27 +294,32 @@ func (rn *Runner) execute(ctx context.Context, ar *activeRun, ch store.Channel, 
 	rec.ThinkDur, rec.OutDur, rec.TotalSec = speed.ThinkDur, speed.OutDur, speed.TotalSec
 	rec.TPS, rec.StreamSmooth, rec.Cadence, rec.ReturnedModel = speed.TPS, speed.StreamSmooth, speed.Cadence, speed.ReturnedModel
 	health := req.CheckHealth == nil || *req.CheckHealth
-	if health {
+	if health && coreSpeed {
 		item := probe.EvaluateProtocolCheck(cfg.Proto, speed.LastCall, cfg.APIKey)
 		rec.HealthChecks = append(rec.HealthChecks, item)
 		ar.emit("health_item", item)
 	}
-	if speedErr != nil && (req.FPRounds == 0 || errors.Is(speedErr, probe.ErrEmptySpeedResult)) {
+	if speedErr != nil && coreSpeed && (req.FPRounds == 0 || errors.Is(speedErr, probe.ErrEmptySpeedResult)) {
 		ar.emit("error", map[string]any{"error": speedErr.Error()})
 		return
 	}
 	ar.stage("checks", "正在核对模型和接口表现…")
-	rn.runChecks(ctx, ar, req, cfg, client, health, &rec)
+	if coreChecks {
+		rn.runChecks(ctx, ar, req, cfg, client, health, &rec)
+	}
 	if ctx.Err() != nil {
 		ar.emit("cancelled", map[string]any{"message": "已取消本次检测"})
 		return
 	}
-	if speedErr != nil && len(rec.Candidates) == 0 {
+	if speedErr != nil && coreSpeed && len(rec.Candidates) == 0 {
 		ar.emit("error", map[string]any{"error": speedErr.Error()})
 		return
 	}
 	if rec.ReturnedModel == "" {
 		rec.ReturnedModel = req.Model
+	}
+	if len(req.AdvancedTests) > 0 {
+		rec.AdvancedTests = rn.runAdvancedItems(ctx, ar, cfg, req.Model, req.Effort, req.AdvancedTests, req.ContextLength)
 	}
 	usageMu.Lock()
 	rec.TotalInputTokens, rec.TotalOutputTokens, rec.TotalCachedTokens = usage.InputTokens, usage.OutputTokens, usage.CachedTokens
@@ -416,6 +446,32 @@ func (rn *Runner) runChecks(ctx context.Context, ar *activeRun, req AuditRequest
 		recordMu.Unlock()
 	}
 	rec.HealthChecks = append(rec.HealthChecks, items...)
+}
+
+func (rn *Runner) runAdvancedItems(ctx context.Context, ar *activeRun, cfg provider.ChannelConfig, model, effort string, keys []string, length string) []store.AdvancedTestItem {
+	items := make([]store.AdvancedTestItem, 0, len(keys))
+	for _, key := range keys {
+		if ctx.Err() != nil {
+			break
+		}
+		ar.emit("adv_item_start", map[string]string{"key": key, "name": probe.AdvancedName(key)})
+		var item store.AdvancedTestItem
+		switch key {
+		case "tokenizer":
+			item = probe.RunTokenizerFingerprintWithProgress(ctx, rn.client, cfg, model, func(done, total int, label string) {
+				ar.emit("adv_progress", map[string]any{"key": key, "done": done, "total": total, "label": label})
+			})
+		case "multi_needle":
+			item = probe.RunMultiNeedle(ctx, rn.client, cfg, model, effort, length)
+		case "ifbench":
+			item = probe.RunIFBench(ctx, rn.client, cfg, model, effort)
+		case "multi_if":
+			item = probe.RunMultiIF(ctx, rn.client, cfg, model, effort)
+		}
+		items = append(items, item)
+		ar.emit("adv_item_done", item)
+	}
+	return items
 }
 
 var ErrDrawSuperseded = errors.New("绘图已被新的重试替代")

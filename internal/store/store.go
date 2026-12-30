@@ -98,6 +98,8 @@ type Record struct {
 	Samples           []FingerprintSample    `json:"samples"`
 	Candidates        []FingerprintCandidate `json:"candidates"`
 	HealthChecks      []HealthCheckItem      `json:"healthChecks"`
+	AdvancedTests     []AdvancedTestItem     `json:"advancedTests,omitempty"`
+	ContextLength     string                 `json:"contextLength,omitempty"`
 	TotalInputTokens  int                    `json:"totalInputTokens"`
 	TotalOutputTokens int                    `json:"totalOutputTokens"`
 	TotalCachedTokens int                    `json:"totalCachedTokens"`
@@ -257,6 +259,8 @@ func (s *Store) migrate() error {
 		`ALTER TABLE records ADD COLUMN total_cached_tokens INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE records ADD COLUMN cache_hit_pct REAL NOT NULL DEFAULT -1`,
 		`ALTER TABLE records ADD COLUMN cache_speedup_pct REAL NOT NULL DEFAULT 0`,
+		`ALTER TABLE records ADD COLUMN advanced_tests_json TEXT NOT NULL DEFAULT '[]'`,
+		`ALTER TABLE records ADD COLUMN context_length TEXT NOT NULL DEFAULT ''`,
 	}
 	for _, alt := range alters {
 		if _, err := s.db.Exec(alt); err != nil {
@@ -406,7 +410,7 @@ func (s *Store) DeleteChannel(id string) error {
 const recordColumns = `id,channel_id,channel_name,brand,custom_icon,proto,base_url,declared_model,expected_model,returned_model,effort_used,
 	ttft_text,ttft_think,think_dur,out_dur,total_sec,tps,stream_smooth,cadence_json,
 	fp_status,fp_confidence,fp_declared_pct,fp_match_model,fp_match_family,fp_sprite,fp_seed,tokenizer_ok,fp_verdict,samples_json,candidates_json,
-	health_checks_json,total_input_tokens,total_output_tokens,total_cached_tokens,cache_hit_pct,cache_speedup_pct,
+	health_checks_json,advanced_tests_json,context_length,total_input_tokens,total_output_tokens,total_cached_tokens,cache_hit_pct,cache_speedup_pct,
 	pelican_mode,draw_prompt_mode,draw_prompt_title,pelican_2d_svg,pelican_2d_time,pelican_2d_nodes,pelican_2d_error,pelican_3d_html,pelican_3d_time,pelican_3d_error,created_at`
 
 func (s *Store) SaveRecord(r Record) (Record, error) {
@@ -428,11 +432,15 @@ func (s *Store) SaveRecord(r Record) (Record, error) {
 	if r.HealthChecks == nil {
 		r.HealthChecks = []HealthCheckItem{}
 	}
+	if r.AdvancedTests == nil {
+		r.AdvancedTests = []AdvancedTestItem{}
+	}
 	if len(r.HealthChecks) == 0 && r.CacheHitPct == 0 {
 		r.CacheHitPct = -1
 	}
 
 	healthJSON, _ := json.Marshal(r.HealthChecks)
+	advancedJSON, _ := json.Marshal(r.AdvancedTests)
 	cadJSON, _ := json.Marshal(r.Cadence)
 	samJSON, _ := json.Marshal(r.Samples)
 	candJSON, _ := json.Marshal(r.Candidates)
@@ -456,7 +464,7 @@ func (s *Store) SaveRecord(r Record) (Record, error) {
 		r.TTFTText, thinkPtr, r.ThinkDur, r.OutDur, r.TotalSec, r.TPS, smooth, string(cadJSON),
 		r.FPStatus, r.FPConfidence, r.FPDeclaredPct, r.FPMatchModel, r.FPMatchFamily, r.FPSprite, r.FPSeed, tokOK, r.FPVerdict,
 		string(samJSON), string(candJSON),
-		string(healthJSON), r.TotalInputTokens, r.TotalOutputTokens, r.TotalCachedTokens, r.CacheHitPct, r.CacheSpeedupPct,
+		string(healthJSON), string(advancedJSON), r.ContextLength, r.TotalInputTokens, r.TotalOutputTokens, r.TotalCachedTokens, r.CacheHitPct, r.CacheSpeedupPct,
 		r.PelicanMode, r.DrawPromptMode, r.DrawPromptTitle, r.Pelican2DSVG, r.Pelican2DTime, r.Pelican2DNodes, r.Pelican2DError, r.Pelican3DHTML, r.Pelican3DTime, r.Pelican3DError, r.CreatedAt)
 	return r, err
 }
@@ -467,12 +475,12 @@ func scanRecord(scanner interface {
 	var r Record
 	var think sql.NullFloat64
 	var smooth, tokOK int
-	var cadJSON, samJSON, candJSON, healthJSON string
+	var cadJSON, samJSON, candJSON, healthJSON, advancedJSON string
 	err := scanner.Scan(&r.ID, &r.ChannelID, &r.ChannelName, &r.Brand, &r.CustomIcon, &r.Proto, &r.BaseURL, &r.DeclaredModel, &r.ExpectedModel, &r.ReturnedModel, &r.EffortUsed,
 		&r.TTFTText, &think, &r.ThinkDur, &r.OutDur, &r.TotalSec, &r.TPS, &smooth, &cadJSON,
 		&r.FPStatus, &r.FPConfidence, &r.FPDeclaredPct, &r.FPMatchModel, &r.FPMatchFamily, &r.FPSprite, &r.FPSeed, &tokOK, &r.FPVerdict,
 		&samJSON, &candJSON,
-		&healthJSON, &r.TotalInputTokens, &r.TotalOutputTokens, &r.TotalCachedTokens, &r.CacheHitPct, &r.CacheSpeedupPct,
+		&healthJSON, &advancedJSON, &r.ContextLength, &r.TotalInputTokens, &r.TotalOutputTokens, &r.TotalCachedTokens, &r.CacheHitPct, &r.CacheSpeedupPct,
 		&r.PelicanMode, &r.DrawPromptMode, &r.DrawPromptTitle, &r.Pelican2DSVG, &r.Pelican2DTime, &r.Pelican2DNodes, &r.Pelican2DError, &r.Pelican3DHTML, &r.Pelican3DTime, &r.Pelican3DError, &r.CreatedAt)
 	if err != nil {
 		return r, err
@@ -486,6 +494,10 @@ func scanRecord(scanner interface {
 	_ = json.Unmarshal([]byte(healthJSON), &r.HealthChecks)
 	if r.HealthChecks == nil {
 		r.HealthChecks = []HealthCheckItem{}
+	}
+	_ = json.Unmarshal([]byte(advancedJSON), &r.AdvancedTests)
+	if r.AdvancedTests == nil {
+		r.AdvancedTests = []AdvancedTestItem{}
 	}
 	_ = json.Unmarshal([]byte(cadJSON), &r.Cadence)
 	if r.Cadence == nil {

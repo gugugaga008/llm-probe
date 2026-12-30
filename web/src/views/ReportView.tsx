@@ -82,6 +82,21 @@ function HealthRow({ item }: { item: HealthCheckItem }) {
   );
 }
 
+function AdvancedRow({ item }: { item: NonNullable<AuditRecord['advancedTests']>[number] }) {
+  const [open, setOpen] = useState(false);
+  return <div className="health-item">
+    <div className="principle-result-row">
+      <button type="button" className="cand-row health-row" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <strong>{item.name}</strong><span className="health-summary">{item.summary}</span>
+        <span className={`status-dual ${item.status}`}><span className="s-dot" />{item.scorePct >= 0 ? `${item.scorePct}%` : item.status}</span>
+        <span className="cand-idx">{open ? '⌃' : '⌄'}</span>
+      </button>
+      {isPrincipleTopic(item.key) && <PrincipleShortcut topic={item.key} />}
+    </div>
+    {open && <div className="health-detail"><div>{item.detail}</div>{item.subChecks?.length ? <div className="advanced-subchecks">{item.subChecks.map((check) => <span key={check.label} className={`advanced-pill ${check.passed ? 'pass' : 'fail'}`}>{check.passed ? '✓' : '×'} {check.label}{check.detail ? ` · ${check.detail}` : ''}</span>)}</div> : null}{item.raw && <pre className="mono audit-output">{item.raw}</pre>}</div>}
+  </div>;
+}
+
 export function ReportView({
   record,
   theme,
@@ -392,6 +407,13 @@ export function ReportView({
             </div>
             {checks.map((item) => <HealthRow key={item.key} item={item} />)}
           </div>
+        </section>
+      )}
+
+      {!!record.advancedTests?.length && (
+        <section className="sec-block">
+          <div className="sec-bar"><div className="sec-title">03 · 高级专项</div><span className="mono">{record.contextLength || ''}</span></div>
+          <div className="cand-board">{record.advancedTests.map((item) => <AdvancedRow key={item.key} item={item} />)}</div>
         </section>
       )}
 

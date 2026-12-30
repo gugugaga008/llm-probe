@@ -89,7 +89,7 @@ function parsePathname(pathname: string): { view: ViewName; reportId: string | n
   if (clean === '/records') return { view: 'history', reportId: null };
   if (clean === '/providers' || clean === '/channels') return { view: 'channels', reportId: null };
   if (clean === '/settings') return { view: 'settings', reportId: null };
-  if (clean === '/advanced') return { view: 'advanced', reportId: null };
+  if (clean === '/advanced') return { view: 'home', reportId: null };
   if (clean === '/schedules') return { view: 'schedules', reportId: null };
   const principleMatch = clean.match(/^\/principles(?:\/([^/]+))?$/);
   if (principleMatch) return { view: 'principles', reportId: null, principleTopic: principleMatch[1] };
@@ -214,6 +214,8 @@ export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lo
     pelicanMode: '2d',
     drawPromptMode: 'random',
     drawPromptTitle: '',
+    advancedTests: [],
+    contextLength: '256k',
   });
 
   const [isRunning, setIsRunning] = useState(false);
@@ -646,6 +648,10 @@ export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lo
       if (!current) selectGateway(channelId, model);
       if (!comparison) {
         navigate('home');
+        return;
+      }
+      if (comparison.fpRounds <= 0 && !opts.checkHealth && !opts.checkTools && opts.pelicanMode === 'off' && opts.advancedTests.length === 0) {
+        notify('请至少启用一项基础或高级专项检查', 'warn');
         return;
       }
       stopStream();

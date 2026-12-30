@@ -65,6 +65,7 @@ export function HistoryView({ records, onOpenReport, onClearAll }: HistoryViewPr
                         <div>
                           <div style={{ fontWeight: 600 }}>
                             {r.channelName} <span className="tag-m">{PROTO_INFO[r.proto].label}</span>
+                            {!!r.advancedTests?.length && <span className="tag-m" style={{ marginLeft: 5 }}>专项 {r.advancedTests.length}</span>}
                           </div>
                           <div className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-3)' }}>
                             {r.declaredModel}

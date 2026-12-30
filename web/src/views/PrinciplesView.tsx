@@ -145,7 +145,7 @@ export function PrinciplesView({ topicId, onNavigate }: PrinciplesProps) {
           </div>
         </section>
         <Verdict key={`${active}-${mode}`} card={topic.verdict[mode]} tag={topic.tag}/>
-        <button className="pr-cta" onClick={() => onNavigate(advanced ? 'advanced' : 'home')}>{advanced ? '去高级测试 →' : '去首页实测 →'}</button>
+        <button className="pr-cta" onClick={() => onNavigate('home')}>{advanced ? '去首页选择专项 →' : '去首页实测 →'}</button>
       </div>
     </div>
   </div>;
