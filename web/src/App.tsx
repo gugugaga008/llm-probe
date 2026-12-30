@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, eventStream, getBasePath } from './api/client';
 import type {
   AuditEventPayloads,
@@ -24,6 +24,7 @@ import type {
 } from './types';
 import { PROTO_INFO } from './types';
 import { mergeChecks } from './utils/audit';
+import { resolveTarget, targetOptions } from './utils/targetModel';
 import { BrandIcon } from './components/Icons';
 import { Header } from './components/Header';
 import { LogDrawer } from './components/LogDrawer';
@@ -174,8 +175,11 @@ export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lo
   const [channels, setChannels] = useState<Channel[]>([]);
   const [records, setRecords] = useState<AuditRecord[]>([]);
   const [schedules, setSchedules] = useState<Schedule[]>([]);
-  const [selectedChannelId, setSelectedChannelId] = useState('');
-  const [selectedModel, setSelectedModel] = useState('');
+  const [gateway, setGateway] = useState({ channelId: '', model: '', manual: '' });
+  const { channelId: selectedChannelId, model: selectedModel } = gateway;
+  const selectGateway = useCallback((channelId: string, model: string) => {
+    setGateway({ channelId, model, manual: '' });
+  }, []);
   const [activeReportId, setActiveReportId] = useState<string | null>(initialRoute.reportId);
   const [fetchingReportId, setFetchingReportId] = useState<string | null>(null);
   const [notFoundReportId, setNotFoundReportId] = useState<string | null>(null);
@@ -191,6 +195,7 @@ export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lo
   const [library, setLibrary] = useState<LibraryInfo>(DEFAULT_LIB);
   const [proxy, setProxy] = useState<ProxyConfig>(DEFAULT_PROXY);
   const [refModels, setRefModels] = useState<RefModel[]>([]);
+  const target = useMemo(() => resolveTarget(gateway.model, refModels, gateway.manual), [gateway, refModels]);
   const [drawPool, setDrawPool] = useState<DrawPool>(DEFAULT_DRAW_POOL);
   const [logsOpen, setLogsOpen] = useState(false);
   const [logFilters, setLogFilters] = useState({ level: 'ALL', category: 'all', q: '' });
@@ -199,7 +204,6 @@ export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lo
   const [opts, setOpts] = useState<AuditOptions>({
     channelId: '',
     model: '',
-    expectedModel: '',
     effort: 'high',
     speedRounds: 1,
     fpRounds: 3,
@@ -365,8 +369,7 @@ export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lo
           setDrawPool(pool);
         }
         if (chs.length > 0) {
-          setSelectedChannelId(chs[0].id);
-          setSelectedModel(chs[0].models[0] || '');
+          selectGateway(chs[0].id, chs[0].models[0] || '');
         }
         const s = setRes.settings || {};
         if (s.theme === 'light' || s.theme === 'dark' || s.theme === 'warm') setTheme(s.theme);
@@ -393,7 +396,7 @@ export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lo
     return () => {
       alive = false;
     };
-  }, [notify]);
+  }, [notify, selectGateway]);
 
   const stopStream = useCallback(() => {
     drawingOverrides.current = {};
@@ -550,10 +553,8 @@ export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lo
   };
 
   const handleSelectChannel = (id: string) => {
-    setSelectedChannelId(id);
     const ch = channels.find((c) => c.id === id);
-    if (ch) setSelectedModel(ch.models[0] || '');
-    setOpts((prev) => ({ ...prev, expectedModel: '' }));
+    if (ch) selectGateway(id, ch.models[0] || '');
   };
 
   const openAddSupplier = () => {
@@ -571,8 +572,7 @@ export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lo
       return prev.map((x) => (x.id === ch.id ? ch : x));
     });
     if (isNew || selectedChannelId === ch.id) {
-      setSelectedChannelId(ch.id);
-      setSelectedModel(ch.models[0] || '');
+      selectGateway(ch.id, ch.models[0] || '');
     }
     setSupplierModalOpen(false);
     setEditingChannel(null);
@@ -583,14 +583,11 @@ export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lo
   const handleDeleteChannel = async (id: string) => {
     try {
       await api.deleteChannel(id);
-      setChannels((prev) => {
-        const next = prev.filter((c) => c.id !== id);
-        if (selectedChannelId === id) {
-          setSelectedChannelId(next[0]?.id || '');
-          setSelectedModel(next[0]?.models[0] || '');
-        }
-        return next;
-      });
+      setChannels((prev) => prev.filter((channel) => channel.id !== id));
+      if (selectedChannelId === id) {
+        const next = channels.find((channel) => channel.id !== id);
+        selectGateway(next?.id || '', next?.models[0] || '');
+      }
       notify('已删除供应商', 'ok');
       void refreshSettings();
     } catch (err) {
@@ -610,16 +607,14 @@ export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lo
   const handlePrepareTest = useCallback(
     (chId: string, model: string) => {
       const ch = channels.find((c) => c.id === chId);
-      setSelectedChannelId(chId);
-      setSelectedModel(model || ch?.models[0] || '');
-      setOpts((prev) => ({ ...prev, expectedModel: '' }));
+      selectGateway(chId, model || ch?.models[0] || '');
       setPrevView('home');
       setView('home');
       pushRoute('/');
       window.scrollTo({ top: 0, behavior: 'smooth' });
       notify(`已预填「${ch?.name || '所选中转站'}」，确认参数后点击「立即检测」`, 'info');
     },
-    [channels, notify]
+    [channels, notify, selectGateway]
   );
 
   const handleClearRecords = async () => {
@@ -645,16 +640,22 @@ export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lo
         notify('请先填写或选择一个模型 ID', 'warn');
         return;
       }
+      const current = channelId === gateway.channelId && model === gateway.model;
+      const selection = current ? target : resolveTarget(model, refModels);
+      const comparison = targetOptions(selection.id, opts.fpRounds);
+      if (!current) selectGateway(channelId, model);
+      if (!comparison) {
+        navigate('home');
+        return;
+      }
       stopStream();
-      setSelectedChannelId(channelId);
-      setSelectedModel(model);
       setView('home');
       pushRoute('/');
       setIsRunning(true);
       setElapsedSec(0);
       setStage('started');
       setLiveHealthChecks([]);
-      setLiveSamples(opts.fpRounds > 0 ? makePendingSamples(opts.fpRounds) : []);
+      setLiveSamples(comparison.fpRounds > 0 ? makePendingSamples(comparison.fpRounds) : []);
       setLiveStatusText('正在连接中转站…');
 
       startMsRef.current = Date.now();
@@ -665,6 +666,7 @@ export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lo
       try {
         const payload: AuditOptions = {
           ...opts,
+          ...comparison,
           channelId,
           model: model.trim(),
           drawPromptTitle: opts.drawPromptMode === 'random' ? opts.drawPromptTitle : '',
@@ -726,7 +728,7 @@ export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lo
         onAuditEvent('sample', (u) => {
           if (!u) return;
           setLiveSamples((prev) => {
-            const next = prev.length ? [...prev] : makePendingSamples(Math.max(u.index + 1, opts.fpRounds || 1));
+            const next = prev.length ? [...prev] : makePendingSamples(Math.max(u.index + 1, comparison.fpRounds || 1));
             if (u.index >= 0 && u.index < next.length) {
               next[u.index] = {
                 index: u.index,
@@ -832,7 +834,7 @@ export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lo
         notify(`发起检测失败：${(err as Error).message}`, 'warn');
       }
     },
-    [opts, stopStream, notify, refreshSettings]
+    [opts, gateway, target, refModels, selectGateway, navigate, stopStream, notify, refreshSettings]
   );
 
   const handleStartAudit = () => {
@@ -926,7 +928,7 @@ export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lo
     if (!ch) return;
     const model = ch.models[0] || records.find((r) => r.channelId === ch.id)?.declaredModel || '';
     if (!model) {
-      setSelectedChannelId(ch.id);
+      selectGateway(ch.id, '');
       setView('home');
       pushRoute('/');
       notify(`请为「${ch.name}」填写模型 ID`, 'warn');
@@ -982,6 +984,7 @@ export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lo
                       type="button"
                       key={ch.id}
                       className={`rail-item ${isActive ? 'active' : ''}`}
+                      disabled={isRunning}
                       onClick={() => {
                         handleSelectChannel(ch.id);
                         navigate('home');
@@ -1017,6 +1020,7 @@ export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lo
                 records={records}
                 selectedChannelId={selectedChannelId}
                 selectedModel={selectedModel}
+                target={target}
                 opts={opts}
                 isRunning={isRunning}
                 elapsedSec={elapsedSec}
@@ -1029,7 +1033,8 @@ export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lo
                 refModels={refModels}
                 drawPool={drawPool}
                 onSelectChannel={handleSelectChannel}
-                onSelectModel={setSelectedModel}
+                onSelectModel={(model) => selectGateway(selectedChannelId, model)}
+                onSelectTarget={(manual) => setGateway((prev) => ({ ...prev, manual }))}
                 onChangeOpts={(patch) => setOpts((prev) => ({ ...prev, ...patch }))}
                 onStartAudit={handleStartAudit}
                 onCancelAudit={handleCancelAudit}

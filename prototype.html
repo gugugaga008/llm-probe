@@ -770,7 +770,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
             <span class="live-dot"></span>
             <span>本地直连 · 无需公网暴露 · 零人机验证</span>
           </div>
-          <h1 class="launch-h1">选定中转站，一键验明真身与速度</h1>
+          <h1 class="launch-h1">选定中转站，核验模型一致性与速度</h1>
           <div class="launch-sub">直连检测 GPT 等接口的真实模型指纹、首字吞吐、真假流式与 2D/3D 鹈鹕表现。</div>
 
           <!-- 一眼就懂的开测控制台 -->
@@ -860,7 +860,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
             </div>
             <div class="seg" id="rankDimSeg">
               <button class="seg-b active" onclick="setRankDim('composite',this)" data-tip="综合保真度、首字延迟与吐字吞吐排名">综合榜</button>
-              <button class="seg-b" onclick="setRankDim('fp',this)" data-tip="按模型真身保真度百分比排名">保真度</button>
+              <button class="seg-b" onclick="setRankDim('fp',this)" data-tip="按模型指纹匹配度排名">保真度</button>
               <button class="seg-b" onclick="setRankDim('ttft',this)" data-tip="按首字延迟从快到慢排名">首字速度</button>
               <button class="seg-b" onclick="setRankDim('tps',this)" data-tip="按每秒吐字速度 (t/s) 排名">吐字吞吐</button>
             </div>
@@ -1436,7 +1436,7 @@ const state = {
       ttftText:0.42, ttftThink:0.18, thinkDur:0.78, outDur:1.45, totalSec:2.65, tps:114,
       streamSmooth:true, cadence:[7,9,8,9,10,9,8,9,9,8,9,10,8,9,8,7],
       fpStatus:'ok', fpConfidence:98.6, fpDeclaredPct:98.6, fpMatchModel:'gpt-5.4', fpMatchFamily:'GPT', fpSprite:'openai',
-      fpSeed:'openai-gpt54-official', tokenizerOk:true, fpVerdict:'真身一致',
+      fpSeed:'openai-gpt54-official', tokenizerOk:true, fpVerdict:'指纹匹配',
       sampleCounts:[311, 325, 314],
       candidates:[
         { name:'gpt-5.4', fam:'GPT', pct:98.6 },
@@ -1455,7 +1455,7 @@ const state = {
       ttftText:0.51, ttftThink:0.22, thinkDur:0.84, outDur:1.58, totalSec:2.93, tps:102,
       streamSmooth:true, cadence:[6,8,8,9,8,9,7,8,9,8,8,9,8,8,7,6],
       fpStatus:'ok', fpConfidence:97.2, fpDeclaredPct:97.2, fpMatchModel:'gpt-5.4', fpMatchFamily:'GPT', fpSprite:'openai',
-      fpSeed:'alpha-gpt54-relay', tokenizerOk:true, fpVerdict:'真身一致',
+      fpSeed:'alpha-gpt54-relay', tokenizerOk:true, fpVerdict:'指纹匹配',
       sampleCounts:[311, 325, 314],
       candidates:[
         { name:'gpt-5.4', fam:'GPT', pct:97.2 },
@@ -1473,7 +1473,7 @@ const state = {
       ttftText:0.89, ttftThink:0.41, thinkDur:1.12, outDur:2.35, totalSec:4.36, tps:64,
       streamSmooth:true, cadence:[5,6,7,5,6,7,6,5,7,6,6,5,7,6,5,6],
       fpStatus:'ok', fpConfidence:92.8, fpDeclaredPct:92.8, fpMatchModel:'gpt-5.4', fpMatchFamily:'GPT', fpSprite:'openai',
-      fpSeed:'star-gpt54-relay', tokenizerOk:true, fpVerdict:'真身一致',
+      fpSeed:'star-gpt54-relay', tokenizerOk:true, fpVerdict:'指纹匹配',
       sampleCounts:[311, 322, 314],
       candidates:[
         { name:'gpt-5.4', fam:'GPT', pct:92.8 },
@@ -1695,7 +1695,7 @@ function renderLeaderboard() {
       const t = r.fpStatus === 'ok' ? 'fast' : 'slow';
       barPct = Math.max(4, Math.round(auth)); barCol = tierBarCol(t);
       valHtml = `<span class="${tierTextCls(t)}">${auth.toFixed(1)}%</span>`;
-      subHtml = r.fpStatus === 'ok' ? `真身一致 · ${r.fpMatchModel}` : `疑似路由为 ${r.fpMatchModel}`;
+      subHtml = r.fpStatus === 'ok' ? `指纹匹配 · ${r.fpMatchModel}` : `疑似路由为 ${r.fpMatchModel}`;
     } else if (dim === 'ttft') {
       const t = ttftTier(r.ttftText);
       barPct = Math.max(12, Math.round((1 - r.ttftText/(maxTtft*1.18))*100)); barCol = tierBarCol(t);
@@ -1874,7 +1874,7 @@ function completeSingleAudit(ch, model) {
     fpStatus:suspect?'bad':'ok', fpConfidence:conf, fpDeclaredPct:suspect ? 1.9 : conf,
     fpMatchModel:suspect ? 'gpt-5.4-mini' : model, fpMatchFamily:suspect ? 'GPT (轻量降级)' : 'GPT',
     fpSprite:suspect ? 'qwen' : 'openai', fpSeed:`${ch.id}-${model}-${Date.now()}`,
-    tokenizerOk:!suspect, fpVerdict:suspect ? '疑似路由降级' : '真身一致',
+    tokenizerOk:!suspect, fpVerdict:suspect ? '疑似路由降级' : '指纹匹配',
     sampleCounts:[311, 325, 314],
     candidates: suspect ? [
       { name:'gpt-5.4-mini', fam:'GPT', pct:conf },
@@ -1899,7 +1899,7 @@ function completeSingleAudit(ch, model) {
   renderHomeLaunchpad();
   renderHistory();
   openReportById(rec.id);
-  showToast(suspect ? `${ch.name} 检出疑似路由降级` : `${ch.name} 真身一致 (${conf.toFixed(1)}%)`, suspect ? 'warn' : 'ok');
+  showToast(suspect ? `${ch.name} 检出疑似路由降级` : `${ch.name} 指纹匹配 (${conf.toFixed(1)}%)`, suspect ? 'warn' : 'ok');
 }
 
 function cancelAudit() {
@@ -1957,7 +1957,7 @@ function renderSingleReport() {
       <div class="rm-sub">${r.tokenizerOk ? '分词器计数吻合' : '分词器偏移异常'}</div>
     </div>
     <div class="rm-cell">
-      <div class="rm-lbl">综合裁决</div>
+      <div class="rm-lbl">检测结果</div>
       <div class="rm-val" style="font-size:1.3rem;margin-top:9px;"><span class="status-dual ${r.fpStatus}"><span class="s-dot"></span>${r.fpVerdict}</span></div>
       <div class="rm-sub mono">实返: ${r.returnedModel}</div>
     </div>
@@ -2280,7 +2280,7 @@ function parseSmartBlob(text,silent=true){
 }
 function onFieldSmartPaste(e){const p=(e.clipboardData||window.clipboardData)?.getData('text')||'';if(!p)return;if(p.includes('\n')||(/https?:\/\//i.test(p)&&/(sk-|AIza|cr_)/i.test(p))||!!tryDecodeBase64Key(p.trim())){e.preventDefault();document.getElementById('smartPasteBox').value=p;if(parseSmartBlob(p,false))showToast('已自动拆分 URL、密钥与协议','ok');}}
 async function readClipboardAndParse(){try{const t=await navigator.clipboard.readText();if(!t.trim()){showToast('剪贴板为空','warn');return;}document.getElementById('smartPasteBox').value=t;if(parseSmartBlob(t,false))showToast('已从剪贴板识别填入','ok');}catch(e){showToast('请直接 Cmd+V 粘贴到上方文本框','warn');document.getElementById('smartPasteBox').focus();}}
-function fillBase64Demo(){const b64=btoa('sk-demo-base64-0000000000000005');const txt=`【满血 GPT-5.4 Responses 中转分享】\n地址：https://gpt-turbo.example.com/v1/responses\n密钥(Base64)：${b64}`;document.getElementById('smartPasteBox').value=txt;parseSmartBlob(txt,false);showToast('已自动解码 Base64 密钥并识别 OpenAI Responses','ok');}
+function fillBase64Demo(){const b64=btoa('sk-demo-'+crypto.randomUUID());const txt=`【GPT-5.4 Responses 中转示例】\n地址：https://gpt-turbo.example.com/v1/responses\n密钥(Base64)：${b64}`;document.getElementById('smartPasteBox').value=txt;parseSmartBlob(txt,false);showToast('已自动解码 Base64 密钥并识别 OpenAI Responses','ok');}
 
 function openSupplierModal(editId=null){
   const ch=editId?state.channels.find(c=>c.id===editId):null;

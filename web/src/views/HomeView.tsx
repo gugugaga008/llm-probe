@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { AuditOptions, AuditRecord, AuditStage, Channel, DrawPool, DrawPromptMode, Effort, HealthCheckItem, LibraryInfo, PelicanMode, ProxyConfig, RefModel } from '../types';
 import { formatTps, verdictLabel } from '../utils/audit';
 import { AuditProgress } from '../components/AuditProgress';
+import { TargetModelPicker } from '../components/TargetModelPicker';
+import { OTHER_MODEL } from '../utils/targetModel';
 import { PrincipleShortcut } from '../components/PrincipleShortcut';
 import { PROTO_INFO } from '../types';
 import {
@@ -30,6 +32,7 @@ interface HomeViewProps {
   records: AuditRecord[];
   selectedChannelId: string;
   selectedModel: string;
+  target: { id: string; automatic: boolean };
   opts: AuditOptions;
   isRunning: boolean;
   elapsedSec: number;
@@ -43,6 +46,7 @@ interface HomeViewProps {
   drawPool: DrawPool;
   onSelectChannel: (id: string) => void;
   onSelectModel: (model: string) => void;
+  onSelectTarget: (id: string) => void;
   onChangeOpts: (patch: Partial<AuditOptions>) => void;
   onStartAudit: () => void;
   onCancelAudit: () => void;
@@ -100,6 +104,7 @@ export function HomeView({
   records,
   selectedChannelId,
   selectedModel,
+  target,
   opts,
   isRunning,
   elapsedSec,
@@ -113,6 +118,7 @@ export function HomeView({
   drawPool,
   onSelectChannel,
   onSelectModel,
+  onSelectTarget,
   onChangeOpts,
   onStartAudit,
   onCancelAudit,
@@ -296,7 +302,9 @@ export function HomeView({
   }, [opts.drawPromptTitle, drawPool]);
 
   const curCh = channels.find((c) => c.id === selectedChannelId) || channels[0];
-  const models = curCh?.models?.length ? curCh.models : ['gpt-5.4'];
+  const models = curCh?.models || [];
+  const unlisted = target.id === OTHER_MODEL;
+  const fpRounds = unlisted ? 0 : opts.fpRounds;
 
   const ranked = useMemo(() => {
     const seen = new Set<string>();
@@ -355,7 +363,7 @@ export function HomeView({
               <span className="picker-label">模型</span>
               {curCh && (
                 <BrandIcon
-                  model={models.includes(selectedModel) ? selectedModel : models[0]}
+                  model={selectedModel}
                   brand={curCh.brand}
                   size={15}
                 />
@@ -363,10 +371,11 @@ export function HomeView({
               <select
                 className="mono"
                 title={selectedModel}
-                value={models.includes(selectedModel) ? selectedModel : models[0]}
+                value={selectedModel}
                 onChange={(e) => onSelectModel(e.target.value)}
                 disabled={!channels.length || isRunning}
               >
+                {!models.includes(selectedModel) && <option value={selectedModel}>{selectedModel || '请选择模型 ID'}</option>}
                 {models.map((m) => (
                   <option key={m} value={m}>
                     {m}
@@ -377,7 +386,7 @@ export function HomeView({
 
             <button
               className="btn-cta lg"
-              disabled={isRunning || !channels.length}
+              disabled={isRunning || !channels.length || !selectedModel.trim() || !target.id}
               onClick={onStartAudit}
               data-tip="向选定中转站发起纯 HTTP 直连检测，完成后自动打开独立报告"
             >
@@ -396,6 +405,15 @@ export function HomeView({
               )}
             </button>
           </div>
+
+          <TargetModelPicker
+            key={`${selectedChannelId}/${selectedModel}`}
+            models={refModels}
+            target={target}
+            disabled={isRunning || !selectedModel.trim()}
+            hasGateway={!!selectedModel.trim()}
+            onSelect={onSelectTarget}
+          />
 
           <div className="console-params">
             <div className="param-group">
@@ -427,46 +445,14 @@ export function HomeView({
                   {[0, 1, 2, 3].map((n) => (
                     <button
                       key={n}
-                      className={`seg-b ${opts.fpRounds === n ? 'active' : ''}`}
+                      className={`seg-b ${fpRounds === n ? 'active' : ''}`}
+                      disabled={unlisted}
                       onClick={() => onChangeOpts({ fpRounds: n })}
                       data-tip={n === 0 ? '跳过模型指纹检测' : n === 3 ? '推荐 3 轮校准置信度' : `${n} 轮部分排行`}
                     >
                       {n === 0 ? '关闭' : `${n}轮`}
                     </button>
                   ))}
-                </div>
-              </div>
-
-              <div style={{ display: 'inline-flex', alignItems: 'center' }}>
-                <span className="micro-k">比对基准</span>
-                <div style={{ position: 'relative', display: 'inline-flex', alignItems: 'center' }}>
-                  <input
-                    list="dubias-ref-models"
-                    className="input mono"
-                    style={{ width: 196, height: 30, fontSize: '0.76rem', padding: '0 24px 0 9px' }}
-                    placeholder="自动匹配（支持全部系）"
-                    value={opts.expectedModel || ''}
-                    onChange={(e) => onChangeOpts({ expectedModel: e.target.value })}
-                    data-tip="指定希望验证的 Dubias 参考模型（支持 Kimi/DeepSeek/Claude/GPT/Gemini/GLM 等）；留空则自动按接口模型名匹配并去除 auto/ 前缀"
-                  />
-                  {opts.expectedModel && (
-                    <button
-                      type="button"
-                      onClick={() => onChangeOpts({ expectedModel: '' })}
-                      style={{ position: 'absolute', right: 6, fontSize: '0.72rem', color: 'var(--ink-4)' }}
-                      data-tip="清除并恢复自动匹配"
-                      aria-label="清除比对基准"
-                    >
-                      ✕
-                    </button>
-                  )}
-                  <datalist id="dubias-ref-models">
-                    {refModels.map((rm) => (
-                      <option key={rm.id} value={rm.id}>
-                        {rm.familyName} · {rm.displayName || rm.id}
-                      </option>
-                    ))}
-                  </datalist>
                 </div>
               </div>
 
@@ -524,7 +510,8 @@ export function HomeView({
               <label className="chk" data-tip="指纹采样默认固定低/关思考，避免高推理干扰第一反应分布">
                 <input
                   type="checkbox"
-                  checked={opts.fpForceLow}
+                  checked={!unlisted && opts.fpForceLow}
+                  disabled={unlisted}
                   onChange={(e) => onChangeOpts({ fpForceLow: e.target.checked })}
                 />
                 指纹低思考
@@ -532,7 +519,8 @@ export function HomeView({
               <label className="chk" data-tip="发送一段短文本，核对计费字数是否正常">
                 <input
                   type="checkbox"
-                  checked={opts.tokenizer}
+                  checked={!unlisted && opts.tokenizer}
+                  disabled={unlisted}
                   onChange={(e) => onChangeOpts({ tokenizer: e.target.checked })}
                 />
                 分词器核验
@@ -610,6 +598,7 @@ export function HomeView({
             <button
               key={c.id}
               className={`q-relay ${c.id === curCh?.id ? 'active' : ''}`}
+              disabled={isRunning}
               onClick={() => onSelectChannel(c.id)}
               data-tip={`切换目标为 ${c.name}`}
             >
@@ -634,7 +623,7 @@ export function HomeView({
               stage={stage}
               checks={liveHealthChecks}
               checksLabel={[
-                opts.fpRounds > 0 && '指纹',
+                fpRounds > 0 && '指纹',
                 opts.checkHealth ? '基础体检' : opts.checkTools && '插件与格式',
               ].filter(Boolean).join('与') || '能力核验'}
               drawingOff={opts.pelicanMode === 'off'}
@@ -830,6 +819,7 @@ export function HomeView({
                     <button
                       className="btn-line"
                       style={{ height: 27, fontSize: '0.76rem', padding: '0 9px' }}
+                      disabled={isRunning}
                       onClick={() => onQuickRetest(r.channelId, r.declaredModel)}
                     >
                       重测

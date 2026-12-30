@@ -29,6 +29,7 @@
 
 ### 3. Model Authenticity Fingerprinting (Powered by Dubias)
 - **Dubias Reference Bank Integration**: Powered by [`github.com/Ikaleio/dubias/sdk/go`](https://github.com/Ikaleio/dubias). The reference bank warms up asynchronously on startup (cached locally at `lmfpd-data.bin`) and can be re-synced on demand from the Settings page.
+- **Target model**: The home page matches gateway IDs against the reference bank, accounting for nested routes, dates, and reasoning effort suffixes. Select a card or search the full bank to override a match. Unknown IDs require a choice. Selecting “Other / unlisted” skips model-specific and fingerprint checks without disabling speed tests.
 - **Multi-Round Multilingual Random-Number Challenges**: Runs 1–3 parallel multilingual random-number challenges with live streaming progress and automatic early-stop truncation once target counts are reached, producing candidate model/family probability rankings, declared/expected model match percentages, and authenticity verdicts (consistent, suspected route substitution, or partial sample ranking).
 - **Tokenizer Sanity Check & Reasoning Effort Controls**: Optional lightweight Tokenizer `prompt_tokens` sanity check; supports 6 reasoning effort levels (`default / off / low / medium / high / xhigh`) plus low-effort protection during fingerprint sampling (`fpForceLow`) to avoid burning excessive reasoning tokens.
 
