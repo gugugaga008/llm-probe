@@ -48,14 +48,22 @@ type FingerprintCandidate struct {
 	Pct    float64 `json:"pct"`
 }
 
+type HealthCheckDetail struct {
+	Label    string `json:"label"`
+	Value    string `json:"value"`
+	Expected string `json:"expected,omitempty"`
+	Status   string `json:"status,omitempty"`
+}
+
 type HealthCheckItem struct {
-	Key       string `json:"key"`
-	Name      string `json:"name"`
-	Status    string `json:"status"`
-	Summary   string `json:"summary"`
-	Detail    string `json:"detail"`
-	Raw       string `json:"raw"`
-	LatencyMs int64  `json:"latencyMs"`
+	Key       string              `json:"key"`
+	Name      string              `json:"name"`
+	Status    string              `json:"status"`
+	Summary   string              `json:"summary"`
+	Detail    string              `json:"detail"`
+	Details   []HealthCheckDetail `json:"details,omitempty"`
+	Raw       string              `json:"raw"`
+	LatencyMs int64               `json:"latencyMs"`
 }
 
 type Record struct {

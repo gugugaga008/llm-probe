@@ -3,6 +3,7 @@ package store
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -47,27 +48,30 @@ func TestStoreCRUDAndBackup(t *testing.T) {
 	// Save & retrieve record
 	think := 0.21
 	rec, err := st.SaveRecord(Record{
-		ChannelID:        ch.ID,
-		ChannelName:      ch.Name,
-		Brand:            "openai",
-		Proto:            "responses",
-		BaseURL:          ch.BaseURL,
-		DeclaredModel:    "gpt-5.4",
-		ReturnedModel:    "gpt-5.4-2026-03-01",
-		EffortUsed:       "high",
-		TTFTText:         0.45,
-		TTFTThink:        &think,
-		TPS:              102.5,
-		StreamSmooth:     true,
-		Cadence:          []int{4, 6, 8},
-		FPStatus:         "ok",
-		FPConfidence:     98.2,
-		FPDeclaredPct:    98.2,
-		FPMatchModel:     "gpt-5.4",
-		FPMatchFamily:    "GPT",
-		TokenizerOK:      true,
-		FPVerdict:        "与宣称一致",
-		HealthChecks:     []HealthCheckItem{{Key: "cache", Name: "重复加速", Status: "ok", Summary: "已复用", Detail: "已复用部分背景。", Raw: "cached=80", LatencyMs: 10}},
+		ChannelID:     ch.ID,
+		ChannelName:   ch.Name,
+		Brand:         "openai",
+		Proto:         "responses",
+		BaseURL:       ch.BaseURL,
+		DeclaredModel: "gpt-5.4",
+		ReturnedModel: "gpt-5.4-2026-03-01",
+		EffortUsed:    "high",
+		TTFTText:      0.45,
+		TTFTThink:     &think,
+		TPS:           102.5,
+		StreamSmooth:  true,
+		Cadence:       []int{4, 6, 8},
+		FPStatus:      "ok",
+		FPConfidence:  98.2,
+		FPDeclaredPct: 98.2,
+		FPMatchModel:  "gpt-5.4",
+		FPMatchFamily: "GPT",
+		TokenizerOK:   true,
+		FPVerdict:     "与宣称一致",
+		HealthChecks: []HealthCheckItem{
+			{Key: "cache", Name: "重复加速", Status: "ok", Summary: "已复用", Detail: "已复用部分背景。", Raw: "cached=80", LatencyMs: 10},
+			{Key: "tools", Details: []HealthCheckDetail{{Label: "函数名", Value: "lookup_code", Expected: "lookup_code", Status: "ok"}}},
+		},
 		TotalInputTokens: 100, TotalOutputTokens: 20, TotalCachedTokens: 80, CacheHitPct: 80, CacheSpeedupPct: 73.2,
 		Samples:    []FingerprintSample{{Index: 0, Prompt: "p", Reply: "1 2 3", Count: 3, Expected: 300}},
 		Candidates: []FingerprintCandidate{{Name: "gpt-5.4", Family: "GPT", Pct: 98.2}},
@@ -82,7 +86,7 @@ func TestStoreCRUDAndBackup(t *testing.T) {
 	}
 
 	// Settings
-	if got := recs[0]; len(got.HealthChecks) != 1 || got.HealthChecks[0] != rec.HealthChecks[0] || got.TotalInputTokens != 100 || got.TotalOutputTokens != 20 || got.TotalCachedTokens != 80 || got.CacheHitPct != 80 || got.CacheSpeedupPct != 73.2 {
+	if got := recs[0]; !reflect.DeepEqual(got.HealthChecks, rec.HealthChecks) || got.TotalInputTokens != 100 || got.TotalOutputTokens != 20 || got.TotalCachedTokens != 80 || got.CacheHitPct != 80 || got.CacheSpeedupPct != 73.2 {
 		t.Fatalf("health fields: %+v", got)
 	}
 	if err := st.PutSettings(map[string]string{"theme": "dark"}); err != nil {

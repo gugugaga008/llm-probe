@@ -122,12 +122,20 @@ export interface FingerprintCandidate {
 
 export type AuditStage = 'started' | 'speed' | 'checks' | 'drawing';
 
+export interface HealthCheckDetail {
+  label: string;
+  value: string;
+  expected?: string;
+  status?: HealthCheckItem['status'];
+}
+
 export interface HealthCheckItem {
   key: 'protocol' | 'params' | 'hierarchy' | 'cache' | 'tools' | string;
   name: string;
   status: 'ok' | 'warn' | 'bad' | 'skipped';
   summary: string;
   detail: string;
+  details?: HealthCheckDetail[];
   raw: string;
   latencyMs?: number;
 }

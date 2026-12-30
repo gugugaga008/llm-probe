@@ -12,7 +12,19 @@ import (
 	"time"
 
 	"modellens/internal/provider"
+	"modellens/internal/store"
 )
+
+func measurement(t *testing.T, item store.HealthCheckItem, label string) store.HealthCheckDetail {
+	t.Helper()
+	for _, detail := range item.Details {
+		if detail.Label == label {
+			return detail
+		}
+	}
+	t.Fatalf("missing %s: %+v", label, item.Details)
+	return store.HealthCheckDetail{}
+}
 
 func TestEvaluateProtocolCheck(t *testing.T) {
 	cases := []struct {
@@ -31,8 +43,12 @@ func TestEvaluateProtocolCheck(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := EvaluateProtocolCheck(tc.proto, tc.result); got.Status != tc.want {
+			got := EvaluateProtocolCheck(tc.proto, tc.result)
+			if got.Status != tc.want {
 				t.Fatalf("status=%s want %s: %+v", got.Status, tc.want, got)
+			}
+			if measurement(t, got, "结束原因 (finish_reason)").Value != tc.result.FinishReason || (tc.name == "bad usage" && measurement(t, got, "总计核对").Status != "bad") {
+				t.Fatalf("details=%+v", got.Details)
 			}
 		})
 	}
@@ -63,7 +79,7 @@ func TestRunParamsCheck(t *testing.T) {
 	}))
 	defer server.Close()
 	item, usage := RunParamsCheck(context.Background(), provider.NewClient(), provider.ChannelConfig{Proto: provider.ProtoOpenAI, BaseURL: server.URL}, "test")
-	if item.Status != "ok" || usage.InputTokens != 4 || usage.OutputTokens != 141 || usage.ReasoningTokens != 140 {
+	if measurement(t, item, "① 长度限制").Expected != "上限 12 Token" || measurement(t, item, "停止前回复").Value != "ALPHA" || item.Status != "ok" || usage.InputTokens != 4 || usage.OutputTokens != 141 || usage.ReasoningTokens != 140 {
 		t.Fatalf("item=%+v usage=%+v", item, usage)
 	}
 }
@@ -82,7 +98,7 @@ func TestResponsesParamsCheckOnlyRequestsLimit(t *testing.T) {
 	}))
 	defer server.Close()
 	item, usage := RunParamsCheck(t.Context(), provider.NewClient(), provider.ChannelConfig{Proto: provider.ProtoResponses, BaseURL: server.URL}, "test")
-	if calls.Load() != 1 || item.Status != "ok" || usage.OutputTokens != 16 || strings.Contains(item.Raw, "stop=") {
+	if measurement(t, item, "② 停止词").Status != "skipped" || calls.Load() != 1 || item.Status != "ok" || usage.OutputTokens != 16 || strings.Contains(item.Raw, "stop=") {
 		t.Fatalf("calls=%d item=%+v usage=%+v", calls.Load(), item, usage)
 	}
 }
@@ -106,7 +122,7 @@ func TestRunHierarchyCheck(t *testing.T) {
 	}))
 	defer server.Close()
 	item, _ := RunHierarchyCheck(context.Background(), provider.NewClient(), provider.ChannelConfig{Proto: provider.ProtoOpenAI, BaseURL: server.URL}, "test")
-	if item.Status != "ok" || !strings.Contains(item.Raw, "SIGMA-") {
+	if measurement(t, item, "模型回复").Value != measurement(t, item, "系统指定暗号").Value || item.Status != "ok" || !strings.Contains(item.Raw, "SIGMA-") {
 		t.Fatalf("item=%+v", item)
 	}
 }
@@ -124,7 +140,7 @@ func TestRunCacheCheck(t *testing.T) {
 	}))
 	defer server.Close()
 	item, hit, _, usage := RunCacheCheck(context.Background(), provider.NewClient(), provider.ChannelConfig{Proto: provider.ProtoOpenAI, BaseURL: server.URL}, "test")
-	if item.Status != "ok" || hit != 50 || usage.CachedTokens != 100 {
+	if measurement(t, item, "第 2 次命中 / 输入").Value != "100 / 200 Token（50.0%）" || item.Status != "ok" || hit != 50 || usage.CachedTokens != 100 {
 		t.Fatalf("item=%+v hit=%v usage=%+v", item, hit, usage)
 	}
 	if call != 2 {
@@ -182,6 +198,29 @@ func TestRunToolsAndJSONCheck(t *testing.T) {
 	if call != 3 || item.Status != "ok" || usage.TotalTokens != 13 {
 		t.Fatalf("calls=%d item=%+v usage=%+v", call, item, usage)
 	}
+	for _, label := range []string{"JSON Schema", "函数名", "参数", "调用 ID", "第 2 轮 · 复述"} {
+		detail := measurement(t, item, label)
+		if detail.Status != "ok" || detail.Expected == "" || detail.Value == "" {
+			t.Errorf("detail=%+v", detail)
+		}
+	}
+}
+
+func TestHealthMeasurementsRedactBeforeTruncation(t *testing.T) {
+	const apiKey = "opaque.channel+credential"
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		fmt.Fprintf(writer, `{"choices":[{"message":{"content":%q},"finish_reason":"stop"}]}`, strings.Repeat("字", 238)+apiKey+" suffix")
+	}))
+	defer server.Close()
+	cfg := provider.ChannelConfig{Proto: provider.ProtoOpenAI, BaseURL: server.URL, APIKey: apiKey}
+	item, _ := RunHierarchyCheck(t.Context(), provider.NewClient(), cfg, "test")
+	if reply := measurement(t, item, "模型回复"); reply.Status != "bad" || !strings.HasSuffix(reply.Value, "**…") {
+		t.Fatalf("reply=%+v", reply)
+	}
+	protocol := EvaluateProtocolCheck(cfg.Proto, provider.CallResult{ResponseID: apiKey, FinishReason: apiKey, ObjectType: apiKey}, apiKey)
+	if strings.Contains(fmt.Sprint(item, protocol), apiKey) {
+		t.Fatal("credential in health evidence")
+	}
 }
 
 func TestCacheWarnNeverBadWithoutReportedHit(t *testing.T) {
@@ -233,6 +272,9 @@ func TestCacheWarningWithoutHit(t *testing.T) {
 	} {
 		second := provider.CallResult{StartedAt: start, FirstTextAt: start.Add(tc.wait), CacheReported: tc.reported}
 		item, hit, speedup, _ := evaluateCacheCheck(2*time.Second, first, second, nil, nil)
+		if !strings.Contains(measurement(t, item, "首字延迟 (TTFT)").Value, tc.wait.String()) {
+			t.Errorf("wait=%v details=%+v", tc.wait, item.Details)
+		}
 		if item.Status != "warn" || hit != tc.hit || speedup != tc.speedup || item.Summary != tc.summary {
 			t.Errorf("reported=%t wait=%v: item=%+v hit=%v speedup=%v", tc.reported, tc.wait, item, hit, speedup)
 		}

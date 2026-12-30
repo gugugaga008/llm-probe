@@ -48,6 +48,20 @@ function HealthRow({ item }: { item: HealthCheckItem }) {
       {open && (
         <div className="health-detail">
           <div>{item.detail || item.summary}</div>
+          {!!item.details?.length && (
+            <dl className="health-measures">
+              {item.details.map(({ label, value, expected, status }) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>
+                    <span>{value}</span>
+                    {expected && <small>预期：{expected}</small>}
+                    {status && <span className={`status-dual ${status}`}>{checkStatus[status]}</span>}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          )}
           {item.raw && (
             <>
               <button className="btn-quiet" aria-expanded={showRaw} onClick={() => setShowRaw(!showRaw)}>

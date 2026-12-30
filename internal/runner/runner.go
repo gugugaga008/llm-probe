@@ -270,7 +270,7 @@ func (rn *Runner) execute(ctx context.Context, ar *activeRun, ch store.Channel, 
 	rec.TPS, rec.StreamSmooth, rec.Cadence, rec.ReturnedModel = speed.TPS, speed.StreamSmooth, speed.Cadence, speed.ReturnedModel
 	health := req.CheckHealth == nil || *req.CheckHealth
 	if health {
-		item := probe.EvaluateProtocolCheck(cfg.Proto, speed.LastCall)
+		item := probe.EvaluateProtocolCheck(cfg.Proto, speed.LastCall, cfg.APIKey)
 		rec.HealthChecks = append(rec.HealthChecks, item)
 		ar.emit("health_item", item)
 	}
