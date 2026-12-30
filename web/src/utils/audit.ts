@@ -7,7 +7,7 @@ const verdictLabels: Record<AuditRecord['fpStatus'], string> = {
   skipped: '未检测指纹',
 };
 
-export function verdictLabel({ fpVerdict, fpStatus }: AuditRecord) {
+export function verdictLabel({ fpVerdict, fpStatus }: Pick<AuditRecord, 'fpVerdict' | 'fpStatus'>) {
   if (/\u771f\u8eab\u4e00\u81f4/.test(fpVerdict)) return verdictLabels.ok;
   if (/\u7591\u4f3c\u5957\u58f3/.test(fpVerdict)) return verdictLabels.bad;
   if (fpVerdict === '有效样本不足，暂无法判定') return fpVerdict;
@@ -15,7 +15,7 @@ export function verdictLabel({ fpVerdict, fpStatus }: AuditRecord) {
   return verdictLabels[fpStatus];
 }
 
-export function formatTps({ tps, totalSec }: AuditRecord) {
+export function formatTps({ tps, totalSec }: Pick<AuditRecord, 'tps' | 'totalSec'>) {
   return tps === 0 && totalSec > 0 ? '未测出' : `${Math.round(tps)} t/s`;
 }
 
@@ -44,7 +44,7 @@ export function mergeChecks(current: HealthCheckItem[] = [], updates: HealthChec
   return Array.from(items.values());
 }
 
-export function healthSummary(items?: HealthCheckItem[]) {
+export function healthSummary(items?: Pick<HealthCheckItem, 'status'>[]) {
   if (!items?.length) return '未检测';
   const counts = { ok: 0, warn: 0, bad: 0, skipped: 0 };
   for (const item of items) counts[item.status]++;

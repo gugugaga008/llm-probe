@@ -68,6 +68,7 @@ type HealthCheckItem struct {
 
 type Record struct {
 	ID                string                 `json:"id"`
+	ScheduleID        string                 `json:"scheduleId"`
 	ChannelID         string                 `json:"channelId"`
 	ChannelName       string                 `json:"channelName"`
 	Brand             string                 `json:"brand"`
@@ -261,6 +262,7 @@ func (s *Store) migrate() error {
 		`ALTER TABLE records ADD COLUMN cache_speedup_pct REAL NOT NULL DEFAULT 0`,
 		`ALTER TABLE records ADD COLUMN advanced_tests_json TEXT NOT NULL DEFAULT '[]'`,
 		`ALTER TABLE records ADD COLUMN context_length TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE records ADD COLUMN schedule_id TEXT NOT NULL DEFAULT ''`,
 	}
 	for _, alt := range alters {
 		if _, err := s.db.Exec(alt); err != nil {
@@ -270,7 +272,9 @@ func (s *Store) migrate() error {
 			}
 		}
 	}
-	return nil
+	_, err := s.db.Exec(`UPDATE records SET schedule_id = runs.schedule_id FROM schedule_runs AS runs
+		WHERE records.id = runs.record_id AND records.schedule_id = ''`)
+	return err
 }
 
 // ---------- Channels CRUD ----------
@@ -407,7 +411,7 @@ func (s *Store) DeleteChannel(id string) error {
 
 // ---------- Records CRUD ----------
 
-const recordColumns = `id,channel_id,channel_name,brand,custom_icon,proto,base_url,declared_model,expected_model,returned_model,effort_used,
+const recordColumns = `id,schedule_id,channel_id,channel_name,brand,custom_icon,proto,base_url,declared_model,expected_model,returned_model,effort_used,
 	ttft_text,ttft_think,think_dur,out_dur,total_sec,tps,stream_smooth,cadence_json,
 	fp_status,fp_confidence,fp_declared_pct,fp_match_model,fp_match_family,fp_sprite,fp_seed,tokenizer_ok,fp_verdict,samples_json,candidates_json,
 	health_checks_json,advanced_tests_json,context_length,total_input_tokens,total_output_tokens,total_cached_tokens,cache_hit_pct,cache_speedup_pct,
@@ -460,7 +464,7 @@ func (s *Store) SaveRecord(r Record) (Record, error) {
 
 	placeholders := strings.Repeat("?,", strings.Count(recordColumns, ",")) + "?"
 	_, err := s.db.Exec(`INSERT INTO records (`+recordColumns+`) VALUES (`+placeholders+`)`,
-		r.ID, r.ChannelID, r.ChannelName, r.Brand, r.CustomIcon, r.Proto, r.BaseURL, r.DeclaredModel, r.ExpectedModel, r.ReturnedModel, r.EffortUsed,
+		r.ID, r.ScheduleID, r.ChannelID, r.ChannelName, r.Brand, r.CustomIcon, r.Proto, r.BaseURL, r.DeclaredModel, r.ExpectedModel, r.ReturnedModel, r.EffortUsed,
 		r.TTFTText, thinkPtr, r.ThinkDur, r.OutDur, r.TotalSec, r.TPS, smooth, string(cadJSON),
 		r.FPStatus, r.FPConfidence, r.FPDeclaredPct, r.FPMatchModel, r.FPMatchFamily, r.FPSprite, r.FPSeed, tokOK, r.FPVerdict,
 		string(samJSON), string(candJSON),
@@ -476,7 +480,7 @@ func scanRecord(scanner interface {
 	var think sql.NullFloat64
 	var smooth, tokOK int
 	var cadJSON, samJSON, candJSON, healthJSON, advancedJSON string
-	err := scanner.Scan(&r.ID, &r.ChannelID, &r.ChannelName, &r.Brand, &r.CustomIcon, &r.Proto, &r.BaseURL, &r.DeclaredModel, &r.ExpectedModel, &r.ReturnedModel, &r.EffortUsed,
+	err := scanner.Scan(&r.ID, &r.ScheduleID, &r.ChannelID, &r.ChannelName, &r.Brand, &r.CustomIcon, &r.Proto, &r.BaseURL, &r.DeclaredModel, &r.ExpectedModel, &r.ReturnedModel, &r.EffortUsed,
 		&r.TTFTText, &think, &r.ThinkDur, &r.OutDur, &r.TotalSec, &r.TPS, &smooth, &cadJSON,
 		&r.FPStatus, &r.FPConfidence, &r.FPDeclaredPct, &r.FPMatchModel, &r.FPMatchFamily, &r.FPSprite, &r.FPSeed, &tokOK, &r.FPVerdict,
 		&samJSON, &candJSON,
@@ -590,8 +594,20 @@ func (s *Store) UpdateRecordPelicanUsage(id, kind, content string, dur float64, 
 }
 
 func (s *Store) DeleteRecord(id string) error {
-	_, err := s.db.Exec(`DELETE FROM records WHERE id = ?`, id)
+	_, err := s.DeleteRecords([]string{id})
 	return err
+}
+
+func (s *Store) DeleteRecords(ids []string) (int64, error) {
+	data, err := json.Marshal(ids)
+	if err != nil {
+		return 0, err
+	}
+	result, err := s.db.Exec(`DELETE FROM records WHERE id IN (SELECT value FROM json_each(?))`, string(data))
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 func (s *Store) ClearRecords() error {

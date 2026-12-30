@@ -44,6 +44,7 @@
 - **GPT 6.3 Astra 专属**：选择该目标后自动勾选两项，可手动取消。知识时效核验按月随机抽题，检查四项事实与一次边界弃答；结果只能估计知识范围，不能证明是否联网。原生音频核验（v0.6.5）通过 Chat Completions 或 Responses 发送随机合成的 5 秒 WAV（Anthropic 协议跳过）。报告可回放原音，核对三组各有几声、音高如何变化，以及哪一组的单音更长。
 - **交互式原理指南**：在「原理」页（`/principles`）分步查看 13 项测试的动画，切换平面图解与 2.5D 微缩工坊，对照正常与异常示例。
 - **实时流式推送**：通过 SSE（`stage`、`sample`、`pelican`、`core_ready`、`pelican_update`、`completed`）实时呈现采样进度与增量更新。
+- **检测记录（v0.6.6）**：在 `/records` 搜索、筛选和排序最近 200 条记录，按需显示列。勾选后可对比同一中转站的不同检测、批量删除或导出 CSV / JSON。未勾选时导出当前筛选结果；切换筛选条件不会取消已有选择。
 - **完整页面视图**：内置控制台（`/`）、多记录横向对比（`/compare`）、历史记录管理（`/records`）、详细评测报告（`/records/:id`）、渠道管理（`/providers`）与偏好设置（`/settings`）。
 - **零 CGO 本地持久化**：采用纯 Go SQLite（`modernc.org/sqlite`，开启 WAL 模式）存储渠道、记录与偏好，支持一键数据库热备份。
 - **日志抽屉与密钥脱敏**：内存环形缓冲（最近 1,000 条）+ 按天滚动的 JSONL 日志文件（保留 14 天），自动脱敏 API Key 与 Bearer Token，支持前端按级别/分类/关键词检索与一键下载。
@@ -206,7 +207,8 @@ http://127.0.0.1:8080
 - `POST /api/audits/{id}/cancel` — 中止运行中的评测任务
 
 ### 评测记录与绘图重试
-- `GET /api/records` · `GET /api/records/{id}` — 查询最近检测记录（最多 200 条）或单条报告详情
+- `GET /api/records` · `GET /api/records/{id}` — 查询最近检测摘要（最多 200 条，不含绘图和音频）或单条完整报告
+- `POST /api/records/batch-delete` — 按 `{"ids":["rec_1","rec_2"]}` 批量删除，返回实际删除条数 `deleted`
 - `POST /api/records/{id}/retry-pelican` — 单独重试某条记录的 2D 或 3D 绘图（支持切换思考强度或换题重绘）
 - `DELETE /api/records/{id}` · `DELETE /api/records` — 删除单条或清空全部记录
 

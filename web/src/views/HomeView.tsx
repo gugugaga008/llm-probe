@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { AdvancedTestKey, AuditOptions, AuditRecord, AuditStage, Channel, ContextLenOption, DrawPool, DrawPromptMode, Effort, HealthCheckItem, LibraryInfo, PelicanMode, ProxyConfig, RefModel } from '../types';
+import type { AdvancedTestKey, AuditOptions, RecordSummary, AuditStage, Channel, ContextLenOption, DrawPool, DrawPromptMode, Effort, HealthCheckItem, LibraryInfo, PelicanMode, ProxyConfig, RefModel } from '../types';
 import { formatTps, verdictLabel } from '../utils/audit';
 import { AuditProgress } from '../components/AuditProgress';
 import { TargetModelPicker } from '../components/TargetModelPicker';
@@ -29,7 +29,7 @@ export interface LiveSampleState {
 
 interface HomeViewProps {
   channels: Channel[];
-  records: AuditRecord[];
+  records: RecordSummary[];
   selectedChannelId: string;
   selectedModel: string;
   target: { id: string; automatic: boolean };
@@ -50,7 +50,7 @@ interface HomeViewProps {
   onChangeOpts: (patch: Partial<AuditOptions>) => void;
   onStartAudit: () => void;
   onCancelAudit: () => void;
-  onOpenReport: (rec: AuditRecord) => void;
+  onOpenReport: (rec: RecordSummary) => void;
   onQuickRetest: (chId: string, model: string) => void;
   onOpenAddSupplier: () => void;
   onOpenSettings: () => void;
@@ -308,7 +308,7 @@ export function HomeView({
 
   const ranked = useMemo(() => {
     const seen = new Set<string>();
-    const latest: AuditRecord[] = [];
+    const latest: RecordSummary[] = [];
     for (const r of records) {
       if (!seen.has(r.channelId)) {
         seen.add(r.channelId);

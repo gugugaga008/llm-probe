@@ -15,6 +15,7 @@ import type {
   LibraryInfo,
   PelicanProgress,
   ProxyConfig,
+  RecordSummary,
   RefModel,
   ScaleMode,
   Schedule,
@@ -127,10 +128,10 @@ function buildPathForView(view: ViewName, routeId?: string | null): string {
   }
 }
 
-function pushRoute(targetPath: string) {
+function pushRoute(targetPath: string, compareIds?: string[]) {
   targetPath = getBasePath() + targetPath;
-  if (window.location.pathname !== targetPath) {
-    window.history.pushState(null, '', targetPath);
+  if (window.location.pathname !== targetPath || compareIds || window.history.state?.compareIds) {
+    window.history.pushState(compareIds ? { compareIds } : null, '', targetPath);
   }
 }
 
@@ -173,7 +174,9 @@ export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lo
   }, [railOverlay]);
 
   const [channels, setChannels] = useState<Channel[]>([]);
-  const [records, setRecords] = useState<AuditRecord[]>([]);
+  const [records, setRecords] = useState<RecordSummary[]>([]);
+  const [report, setReport] = useState<AuditRecord | null>(null);
+  const [compareIds, setCompareIds] = useState<string[] | undefined>(() => window.history.state?.compareIds);
   const [schedules, setSchedules] = useState<Schedule[]>([]);
   const [gateway, setGateway] = useState({ channelId: '', model: '', manual: '' });
   const { channelId: selectedChannelId, model: selectedModel } = gateway;
@@ -434,6 +437,7 @@ export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lo
       redirectAdvanced();
       if (narrowViewport.matches) setRailOpen(false);
       const parsed = parsePathname(window.location.pathname);
+      if (parsed.view === 'compare') setCompareIds(window.history.state?.compareIds);
       if (parsed.view !== 'report') {
         setPrevView(parsed.view);
       }
@@ -448,7 +452,7 @@ export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lo
 
   useEffect(() => {
     if (loading || view !== 'report' || !activeReportId) return;
-    if (records.some((r) => r.id === activeReportId)) {
+    if (report?.id === activeReportId) {
       setFetchingReportId(null);
       setNotFoundReportId(null);
       return;
@@ -460,7 +464,7 @@ export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lo
       .getRecord(activeReportId)
       .then((rec) => {
         if (!alive) return;
-        setRecords((prev) => (prev.some((r) => r.id === rec.id) ? prev : [rec, ...prev]));
+        setReport(rec);
         setNotFoundReportId(null);
       })
       .catch(() => {
@@ -473,10 +477,10 @@ export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lo
     return () => {
       alive = false;
     };
-  }, [loading, view, activeReportId, records, notFoundReportId]);
+  }, [loading, view, activeReportId, report, notFoundReportId]);
 
   const navigate = useCallback(
-    (next: ViewName, routeId?: string) => {
+    (next: ViewName, routeId?: string, selectedRecords?: string[]) => {
       if (narrowViewport.matches) setRailOpen(false);
       if (next !== 'report') setPrevView(next);
       if (next === 'report' && routeId !== undefined) {
@@ -484,9 +488,10 @@ export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lo
         setNotFoundReportId(null);
       }
       setView(next);
+      if (next === 'compare') setCompareIds(selectedRecords);
       if (next === 'principles') setPrincipleTopic(routeId);
       const targetPath = buildPathForView(next, next === 'report' ? (routeId ?? activeReportId) : routeId);
-      pushRoute(targetPath);
+      pushRoute(targetPath, selectedRecords);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     },
     [activeReportId]
@@ -608,7 +613,7 @@ export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lo
     }
   };
 
-  const handleOpenReport = (rec: AuditRecord) => {
+  const handleOpenReport = (rec: { id: string }) => {
     if (view !== 'report') setPrevView(view);
     setActiveReportId(rec.id);
     setNotFoundReportId(null);
@@ -630,15 +635,20 @@ export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lo
     [channels, notify, selectGateway]
   );
 
-  const handleClearRecords = async () => {
+  const handleDeleteRecords = async (ids?: string[]) => {
     try {
-      await api.clearRecords();
-      setRecords([]);
-      setActiveReportId(null);
-      notify('已清空所有检测记录', 'ok');
-      void refreshSettings();
+      const result = ids ? await api.batchDeleteRecords(ids) : await api.clearRecords();
+      resultsRequest.current++;
+      const deleted = new Set(ids);
+      setRecords((prev) => ids ? prev.filter((record) => !deleted.has(record.id)) : []);
+      setReport((prev) => prev && ids && !deleted.has(prev.id) ? prev : null);
+      if (!ids || (activeReportId && deleted.has(activeReportId))) setActiveReportId(null);
+      notify('deleted' in result ? `已删除 ${result.deleted} 条检测记录` : '已清空所有检测记录', 'ok');
+      void refreshScheduleResults();
+      return true;
     } catch (err) {
-      notify(`清空失败：${(err as Error).message}`, 'warn');
+      notify(`删除失败：${(err as Error).message}`, 'warn');
+      return false;
     }
   };
 
@@ -791,7 +801,7 @@ export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lo
             timerRef.current = null;
           }
           setIsRunning(false);
-          setRecords((prev) => [saved, ...prev.filter((r) => r.id !== saved.id)]);
+          setReport(saved);
           setPrevView('home');
           setActiveReportId(saved.id);
           setNotFoundReportId(null);
@@ -803,7 +813,7 @@ export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lo
           } else {
             notify(`「${saved.channelName}」检测完成`, 'ok');
           }
-          void refreshSettings();
+          if (pend.length > 0) void refreshScheduleResults();
         });
 
         onAuditEvent('pelican_update', (data) => {
@@ -816,7 +826,7 @@ export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lo
           if (record) {
             const updated = mergeLiveRecord(record);
             setLiveHealthChecks(checks);
-            setRecords((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+            setReport((prev) => prev?.id === updated.id ? updated : prev);
           }
           const lbl = kind === '2d' ? '2D' : '3D';
           if (ok) notify(`${lbl} 画面已完成`, 'ok');
@@ -828,13 +838,8 @@ export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lo
           stopStream();
           setIsRunning(false);
           setRunId(null);
-          if (saved) {
-            setRecords((prev) => {
-              const exists = prev.some((r) => r.id === saved.id);
-              return exists ? prev.map((r) => (r.id === saved.id ? saved : r)) : [saved, ...prev];
-            });
-          }
-          void refreshSettings();
+          if (saved) setReport((prev) => prev?.id === saved.id ? saved : prev);
+          void refreshScheduleResults();
         });
 
         onAuditEvent('error', (data) => {
@@ -857,7 +862,7 @@ export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lo
         notify(`发起检测失败：${(err as Error).message}`, 'warn');
       }
     },
-    [opts, gateway, target, refModels, selectGateway, navigate, stopStream, notify, refreshSettings]
+    [opts, gateway, target, refModels, selectGateway, navigate, stopStream, notify, refreshScheduleResults]
   );
 
   const handleStartAudit = () => {
@@ -921,10 +926,11 @@ export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lo
         setPendingKinds((prev) => prev.filter((pending) => pending !== kind));
         setPelicanProgress((prev) => ({ ...prev, [kind]: undefined }));
       }
-      setRecords((prev) => prev.map((record) => {
-        if (record.id !== updated.id) return record;
+      setReport((record) => {
+        if (record?.id !== updated.id) return record;
         return reroll ? updated : { ...record, ...retryPatch };
-      }));
+      });
+      void refreshScheduleResults();
       if (errMsg) notify(`${kind.toUpperCase()} 绘图失败：${errMsg}`, 'warn');
       else notify(`${kind.toUpperCase()} 绘图已更新${updated.drawPromptTitle ? `（${updated.drawPromptTitle}）` : ''}`, 'ok');
     } catch (err) {
@@ -960,11 +966,7 @@ export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lo
     void runAuditFor(ch.id, model);
   };
 
-  const activeReport = activeReportId
-    ? records.find((r) => r.id === activeReportId) || null
-    : view === 'report'
-      ? records[0] || null
-      : null;
+  const activeReport = report?.id === activeReportId ? report : null;
   const isLiveReport = activeReport?.id === liveReportId;
 
   return (
@@ -1070,6 +1072,8 @@ export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lo
               <CompareView
                 channels={channels}
                 records={records}
+                recordIds={compareIds}
+                onReset={() => navigate('compare')}
                 onOpenReport={handleOpenReport}
                 onBatchRetest={handleBatchRetest}
               />
@@ -1077,7 +1081,8 @@ export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lo
               <HistoryView
                 records={records}
                 onOpenReport={handleOpenReport}
-                onClearAll={handleClearRecords}
+                onCompare={(ids) => navigate('compare', undefined, ids)}
+                onDelete={handleDeleteRecords}
               />
             ) : view === 'channels' ? (
               <ChannelsView
@@ -1130,7 +1135,7 @@ export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lo
                 schedules={schedules}
                 setSchedules={setSchedules}
                 loadSchedules={loadSchedules}
-                onOpenRecord={(id) => handleOpenReport(records.find((record) => record.id === id) || ({ id } as AuditRecord))}
+                onOpenRecord={(id) => handleOpenReport({ id })}
               />
             ) : view === 'principles' ? (
               <PrinciplesView topicId={principleTopic} onNavigate={navigate} />
@@ -1146,7 +1151,7 @@ export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lo
                 retrying={retrying[activeReport.id]}
                 pending2d={isLiveReport && pendingKinds.includes('2d')}
                 pending3d={isLiveReport && pendingKinds.includes('3d')}
-                onBack={() => navigate(prevView === 'report' ? 'history' : prevView)}
+                onBack={() => navigate(prevView === 'report' ? 'history' : prevView, undefined, prevView === 'compare' ? compareIds : undefined)}
                 onRetest={handleQuickRetest}
                 onRetryPelican={(id, kind, effort, reroll) => void handleRetryPelican(id, kind, effort, reroll)}
                 notify={notify}

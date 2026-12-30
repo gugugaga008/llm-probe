@@ -159,6 +159,7 @@ export type DrawingProgress = Partial<Record<PelicanProgress['kind'], PelicanPro
 
 export interface AuditRecord {
   id: string;
+  scheduleId?: string;
   channelId: string;
   channelName: string;
   brand: string;
@@ -207,6 +208,23 @@ export interface AuditRecord {
   advancedTests?: AdvancedTestItem[];
   contextLength?: string;
   createdAt: string;
+}
+
+export interface RecordSummary extends Pick<AuditRecord,
+  'id' | 'createdAt' | 'scheduleId' | 'channelId' | 'channelName' | 'brand' | 'proto' | 'declaredModel' |
+  'expectedModel' | 'returnedModel' | 'effortUsed' | 'ttftText' | 'ttftThink' | 'thinkDur' | 'outDur' |
+  'totalSec' | 'tps' | 'streamSmooth' | 'cadence' | 'fpStatus' | 'fpConfidence' | 'fpDeclaredPct' |
+  'fpMatchModel' | 'fpMatchFamily' | 'fpSeed' | 'fpVerdict' | 'totalInputTokens' | 'totalOutputTokens' |
+  'totalCachedTokens' | 'cacheHitPct' | 'cacheSpeedupPct' | 'pelican2dTime' | 'pelican3dTime'> {
+  source: 'manual' | 'schedule';
+  healthChecks: Pick<HealthCheckItem, 'key' | 'status'>[];
+  healthOk: number;
+  healthWarn: number;
+  healthBad: number;
+  toolsStatus: HealthCheckItem['status'];
+  advancedTests: Pick<AdvancedTestItem, 'key' | 'status' | 'scorePct'>[];
+  pelican2dStatus: 'ok' | 'bad' | 'skipped';
+  pelican3dStatus: 'ok' | 'bad' | 'skipped';
 }
 
 export interface AuditEventPayloads {

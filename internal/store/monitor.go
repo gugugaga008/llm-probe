@@ -160,7 +160,10 @@ func (st *Store) GetSchedule(id string) (Schedule, error) {
 }
 
 func (st *Store) ListScheduleRuns(id string) ([]ScheduleRun, error) {
-	return listJSON[ScheduleRun](st.db, `SELECT data FROM schedule_runs WHERE schedule_id=? ORDER BY created_at DESC,rowid DESC LIMIT 100`, id)
+	return listJSON[ScheduleRun](st.db, `SELECT CASE WHEN runs.record_id != '' AND records.id IS NULL
+		THEN json_set(runs.data, '$.recordId', '') ELSE runs.data END
+		FROM schedule_runs AS runs LEFT JOIN records ON records.id = runs.record_id
+		WHERE runs.schedule_id=? ORDER BY runs.created_at DESC,runs.rowid DESC LIMIT 100`, id)
 }
 
 func (st *Store) SaveSchedule(schedule Schedule) error {
@@ -204,6 +207,11 @@ func (st *Store) CompleteScheduleRun(id string, run ScheduleRun, summary string,
 	}
 	if _, err = tx.Exec(`INSERT INTO schedule_runs(id,schedule_id,record_id,created_at,data) VALUES(?,?,?,?,?)`, run.ID, id, run.RecordID, run.CreatedAt, string(body)); err != nil {
 		return Schedule{}, err
+	}
+	if run.RecordID != "" {
+		if _, err = tx.Exec(`UPDATE records SET schedule_id=? WHERE id=?`, id, run.RecordID); err != nil {
+			return Schedule{}, err
+		}
 	}
 	data, err := json.Marshal(plan)
 	if err != nil {

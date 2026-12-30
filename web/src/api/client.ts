@@ -1,6 +1,7 @@
 import type {
   AuditOptions,
   AuditRecord,
+  RecordSummary,
   Channel,
   DrawPool,
   LibraryInfo,
@@ -142,8 +143,11 @@ export const api = {
   cancelAudit: (runId: string) =>
     req<{ ok: boolean }>(`/api/audits/${runId}/cancel`, { method: 'POST' }),
 
-  listRecords: () => req<AuditRecord[]>('/api/records'),
-  getRecord: (id: string) => req<AuditRecord>(`/api/records/${id}`),
+  listRecords: () => req<RecordSummary[]>('/api/records'),
+  getRecord: (id: string) => req<AuditRecord>(`/api/records/${encodeURIComponent(id)}`),
+  batchDeleteRecords: (ids: string[]) => req<{ ok: boolean; deleted: number }>('/api/records/batch-delete', {
+    method: 'POST', body: JSON.stringify({ ids }),
+  }),
   retryPelican: (recordId: string, kind: '2d' | '3d', effort?: string, reroll?: boolean, promptMode?: string) =>
     req<AuditRecord>(`/api/records/${recordId}/retry-pelican`, {
       method: 'POST',

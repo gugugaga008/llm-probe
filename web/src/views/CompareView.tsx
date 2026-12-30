@@ -1,19 +1,22 @@
-import React, { useMemo, useState } from 'react';
-import type { AuditRecord, Channel } from '../types';
+import React, { useEffect, useMemo, useState } from 'react';
+import type { AuditRecord, Channel, RecordSummary } from '../types';
+import { api } from '../api/client';
 import { PROTO_INFO } from '../types';
 import { formatTps, healthSummary, verdictLabel } from '../utils/audit';
-import { getAuthPct, tierBarCol, tierTextCls, tpsTier, ttftTier } from '../utils/smartPaste';
+import { formatTimeShort, getAuthPct, tierBarCol, tierTextCls, tpsTier, ttftTier } from '../utils/smartPaste';
 import { BrandIcon, FingerprintMosaicCanvas, normalizeSvgForDisplay } from '../components/Icons';
 import { LightboxModal } from '../components/LightboxModal';
 
 interface CompareViewProps {
   channels: Channel[];
-  records: AuditRecord[];
-  onOpenReport: (r: AuditRecord) => void;
+  records: RecordSummary[];
+  recordIds?: string[];
+  onReset: () => void;
+  onOpenReport: (record: RecordSummary) => void;
   onBatchRetest: (chIds: string[]) => void;
 }
 
-function cacheSummary(record: AuditRecord) {
+function cacheSummary(record: RecordSummary) {
   const cache = record.healthChecks?.find((item) => item.key === 'cache');
   const { cacheHitPct, cacheSpeedupPct } = record;
   if (cache?.status === 'skipped') return '未检测';
@@ -23,47 +26,64 @@ function cacheSummary(record: AuditRecord) {
   return cacheSpeedupPct != null && cacheSpeedupPct > 0 ? `${hit} · 快 ${cacheSpeedupPct}%` : hit;
 }
 
-export function CompareView({ channels, records, onOpenReport, onBatchRetest }: CompareViewProps) {
+export function CompareView({ channels, records, recordIds, onReset, onOpenReport, onBatchRetest }: CompareViewProps) {
   const [selectedIds, setSelectedIds] = useState<string[]>(() => channels.slice(0, 4).map((c) => c.id));
   const [galMode, setGalMode] = useState<'2d' | '3d'>('2d');
   const [lb, setLb] = useState<{ rec: AuditRecord; kind: '2d' | '3d'; mode: 'single' | 'curtain' } | null>(null);
+  const [drawings, setDrawings] = useState<Map<string, AuditRecord | null>>(new Map());
 
   const toggle = (id: string) => {
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
 
   const rows = useMemo(() => {
+    if (recordIds) {
+      const byId = new Map(records.map((record) => [record.id, record]));
+      return recordIds.flatMap((id) => byId.get(id) ?? []);
+    }
     const activeSet = selectedIds.length ? selectedIds : channels.map((c) => c.id);
-    const out: AuditRecord[] = [];
+    const out: RecordSummary[] = [];
     for (const id of activeSet) {
       const latest = records.find((r) => r.channelId === id);
       if (latest) out.push(latest);
     }
     return out;
-  }, [channels, records, selectedIds]);
+  }, [channels, records, selectedIds, recordIds]);
+
+  useEffect(() => {
+    let active = true;
+    const needed = rows.filter((record) => record.pelican2dStatus === 'ok' || record.pelican3dStatus === 'ok');
+    for (const record of needed) {
+      if (drawings.has(record.id)) continue;
+      api.getRecord(record.id).catch(() => null).then((detail) => {
+        if (active) setDrawings((prev) => new Map(prev).set(record.id, detail));
+      });
+    }
+    return () => { active = false; };
+  }, [rows]);
 
   const maxTot = Math.max(...rows.map((r) => r.totalSec), 5);
-  const baseRecord = rows[0];
+  const baseRecord = drawings.get(rows[0]?.id) ?? undefined;
 
   return (
     <div className="view-fade">
       <div className="sec-bar" style={{ paddingBottom: 14, borderBottom: '1px solid var(--line)' }}>
         <div>
-          <div style={{ fontSize: '1.05rem', fontWeight: 700 }}>多中转站横向对比</div>
+          <div style={{ fontSize: '1.05rem', fontWeight: 700 }}>{recordIds ? '检测记录对比' : '多中转站横向对比'}</div>
           <div style={{ fontSize: '0.8rem', color: 'var(--ink-3)', marginTop: 2 }}>
-            对比各中转站最近一次的检测结果
+            {recordIds ? `已载入所选记录 ${rows.length} / ${recordIds.length} 条` : '对比各中转站最近一次的检测结果'}
           </div>
         </div>
-        <button
+        {recordIds ? <button className="btn-line" onClick={onReset}>切换至中转站对比</button> : <button
           className="btn-cta"
           disabled={selectedIds.length === 0}
           onClick={() => onBatchRetest(selectedIds)}
         >
           重测首个已选站
-        </button>
+        </button>}
       </div>
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', padding: '14px 0', borderBottom: '1px solid var(--line)' }}>
+      {!recordIds && <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', padding: '14px 0', borderBottom: '1px solid var(--line)' }}>
         <span style={{ fontSize: '0.77rem', color: 'var(--ink-3)', marginRight: 4 }}>勾选参与对比的站点：</span>
         {channels.map((c) => {
           const on = selectedIds.includes(c.id);
@@ -74,11 +94,11 @@ export function CompareView({ channels, records, onOpenReport, onBatchRetest }: 
             </button>
           );
         })}
-      </div>
+      </div>}
 
       {rows.length === 0 ? (
         <div className="empty-state" style={{ marginTop: 24 }}>
-          选中的中转站暂无检测记录。请先回到「首页」完成至少 1 次检测。
+          {recordIds ? '所选记录不在最近的检测记录中，请重新选择。' : '选中的中转站暂无检测记录。请先回到「首页」完成至少 1 次检测。'}
         </div>
       ) : (
         <>
@@ -129,6 +149,7 @@ export function CompareView({ channels, records, onOpenReport, onBatchRetest }: 
                               <div className="mono" style={{ fontSize: '0.74rem', color: 'var(--ink-3)' }}>
                                 {r.declaredModel}
                               </div>
+                              {recordIds && <time className="mono" dateTime={r.createdAt} title={r.id}>{new Date(r.createdAt).toLocaleString()}</time>}
                             </div>
                           </div>
                         </td>
@@ -219,60 +240,58 @@ export function CompareView({ channels, records, onOpenReport, onBatchRetest }: 
               </div>
             </div>
             <div className="gallery">
-              {rows.map((r) => (
-                <article key={r.id} className="exhibit">
+              {rows.map((row) => {
+                const drawing = drawings.get(row.id);
+                const available = galMode === '2d' ? row.pelican2dStatus === 'ok' : row.pelican3dStatus === 'ok';
+                return <article key={row.id} className="exhibit">
                   <div className="mat">
-                    {galMode === '2d' ? (
-                      r.pelican2dSvg ? (
+                    {!available ? <span>未生成 {galMode.toUpperCase()}</span>
+                    : !drawing ? <span>{drawing === null ? '绘图加载失败' : '正在加载绘图…'}</span>
+                    : galMode === '2d' ? (
                         <button
                           className="mat-svg-wrap"
-                          aria-label={`放大 ${r.channelName} 的 2D 绘图`}
+                          aria-label={`放大 ${row.channelName} 的 2D 绘图`}
                           style={{ cursor: 'zoom-in' }}
-                          onClick={() => setLb({ rec: r, kind: '2d', mode: 'single' })}
-                          dangerouslySetInnerHTML={{ __html: normalizeSvgForDisplay(r.pelican2dSvg) }}
+                          onClick={() => setLb({ rec: drawing, kind: '2d', mode: 'single' })}
+                          dangerouslySetInnerHTML={{ __html: normalizeSvgForDisplay(drawing.pelican2dSvg) }}
                         />
-                      ) : (
-                        <span style={{ color: 'var(--ink-3)', fontSize: '0.82rem' }}>未生成 2D</span>
-                      )
-                    ) : r.pelican3dHtml ? (
-                      <iframe title={`cmp3d-${r.id}`} sandbox="allow-scripts" srcDoc={r.pelican3dHtml} />
                     ) : (
-                      <span style={{ color: 'var(--ink-3)', fontSize: '0.82rem' }}>未生成 3D</span>
+                      <iframe title={`cmp3d-${row.id}`} sandbox="allow-scripts" srcDoc={drawing.pelican3dHtml} />
                     )}
                     <span className="mat-corner">
-                      {galMode === '2d' ? `2D · ${r.pelican2dTime.toFixed(1)}s` : `3D · ${r.pelican3dTime.toFixed(1)}s`}
+                      {galMode === '2d' ? `2D · ${row.pelican2dTime.toFixed(1)}s` : `3D · ${row.pelican3dTime.toFixed(1)}s`}
                     </span>
-                    <div className="mat-tools">
-                      {galMode === '2d' && r.pelican2dSvg && baseRecord && r.id !== baseRecord.id && baseRecord.pelican2dSvg && (
+                    {available && drawing && <div className="mat-tools">
+                      {galMode === '2d' && baseRecord && row.id !== baseRecord.id && baseRecord.pelican2dSvg && (
                         <button
                           className="mat-btn"
-                          onClick={() => setLb({ rec: r, kind: '2d', mode: 'curtain' })}
+                          onClick={() => setLb({ rec: drawing, kind: '2d', mode: 'curtain' })}
                           data-tip="与首个站点卷帘重叠对比"
                         >
                           卷帘
                         </button>
                       )}
-                      <button className="mat-btn" onClick={() => setLb({ rec: r, kind: galMode, mode: 'single' })}>
+                      <button className="mat-btn" onClick={() => setLb({ rec: drawing, kind: galMode, mode: 'single' })}>
                         ⤢
                       </button>
-                    </div>
+                    </div>}
                   </div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.86rem' }}>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600 }}>
                       <BrandIcon
-                        model={r.expectedModel || r.declaredModel}
-                        family={r.fpMatchFamily}
-                        brand={r.brand}
+                        model={row.expectedModel || row.declaredModel}
+                        family={row.fpMatchFamily}
+                        brand={row.brand}
                         size={15}
                       />
-                      {r.channelName}
+                      {row.channelName} {recordIds && formatTimeShort(row.createdAt)}
                     </span>
                     <span className="mono" style={{ fontSize: '0.76rem', color: 'var(--ink-3)' }}>
-                      {r.declaredModel}
+                      {row.declaredModel}
                     </span>
                   </div>
-                </article>
-              ))}
+                </article>;
+              })}
             </div>
           </div>
         </>

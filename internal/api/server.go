@@ -86,6 +86,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/schedules/{id}/runs", s.handleSchedules)
 
 	mux.HandleFunc("GET /api/records", s.handleListRecords)
+	mux.HandleFunc("POST /api/records/batch-delete", s.handleBatchDeleteRecords)
 	mux.HandleFunc("GET /api/records/{id}", s.handleGetRecord)
 	mux.HandleFunc("POST /api/records/{id}/retry-pelican", s.handleRetryPelican)
 	mux.HandleFunc("DELETE /api/records/{id}", s.handleDeleteRecord)
@@ -499,7 +500,7 @@ func (s *Server) handleCancelAudit(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListRecords(w http.ResponseWriter, r *http.Request) {
-	list, err := s.store.ListRecords(200)
+	list, err := s.store.ListRecordSummaries(200)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
@@ -606,6 +607,29 @@ func (s *Server) handleRetryPelican(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, updated)
+}
+
+func (s *Server) handleBatchDeleteRecords(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		IDs []string `json:"ids"`
+	}
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 64<<10))
+	if err != nil || json.Unmarshal(data, &body) != nil || len(body.IDs) == 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "请选择要删除的记录"})
+		return
+	}
+	for _, id := range body.IDs {
+		if strings.TrimSpace(id) == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "记录 ID 不能为空"})
+			return
+		}
+	}
+	deleted, err := s.store.DeleteRecords(body.IDs)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "deleted": deleted})
 }
 
 func (s *Server) handleDeleteRecord(w http.ResponseWriter, r *http.Request) {

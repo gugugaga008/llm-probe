@@ -214,7 +214,9 @@ export function SchedulesView({ channels, notify, onOpenRecord, schedules, setSc
                 <span className="mono">{item.ttftText.toFixed(2)}s / {Math.round(item.tps)} t/s</span>
                 <span>{item.fpMatchModel} <small>{confidenceLabel(item)}</small>{drift && <em>漂移</em>}</span>
                 <span className="mono"><b>{item.healthOk}</b> / <i>{item.healthWarn}</i> / <strong>{item.healthBad}</strong></span>
-                <span>{item.error ? <span className="timeline-error">{item.error}</span> : <button className="btn-quiet" onClick={() => onOpenRecord(item.recordId)}>看完整报告 →</button>}</span>
+                <span>{item.error ? <span className="timeline-error">{item.error}</span> : item.recordId
+                  ? <button className="btn-quiet" onClick={() => onOpenRecord(item.recordId)}>看完整报告 →</button>
+                  : '报告已删除'}</span>
               </div>;
             })}
           </div>}

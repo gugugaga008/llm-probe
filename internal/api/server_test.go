@@ -46,6 +46,89 @@ func newTestBackend(t *testing.T) *Server {
 	return NewServer(st, client, fpMgr, rn, scheduler.New(st, rn), lg, dir, nil)
 }
 
+func TestRecordListIsCompact(t *testing.T) {
+	backend := newTestBackend(t)
+	large := strings.Repeat("payload", 30000)
+	if _, err := backend.store.SaveRecord(store.Record{
+		ID: "sample", ExpectedModel: probe.AstraModel, TotalSec: 12, TotalInputTokens: 105, TotalOutputTokens: 23,
+		HealthChecks: []store.HealthCheckItem{
+			{Key: "params", Status: "ok", Raw: large}, {Key: "cache", Status: "warn"}, {Key: "tools", Status: "bad"},
+		},
+		AdvancedTests: []store.AdvancedTestItem{
+			{Key: "knowledge_cutoff", Status: "ok", ScorePct: 100},
+			{Key: "native_audio", Status: "warn", AudioDataURI: "data:audio/wav;base64," + large, Raw: large},
+		},
+		Samples: []store.FingerprintSample{{Reply: large}}, Pelican2DSVG: large, Pelican3DHTML: large,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := backend.store.SaveSchedule(store.Schedule{ID: "plan"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := backend.store.CompleteScheduleRun("plan", store.ScheduleRun{RecordID: "sample"}, "done", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := backend.store.DeleteSchedule("plan"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := backend.store.SaveRecord(store.Record{ID: "manual", Pelican3DError: large}); err != nil {
+		t.Fatal(err)
+	}
+	handler := backend.Handler()
+	response := accessRequest(handler, "GET", "/api/records", "", nil)
+	var items []store.RecordSummary
+	if response.Code != 200 || response.Body.Len() > 4096 || json.Unmarshal(response.Body.Bytes(), &items) != nil || len(items) != 2 {
+		t.Fatalf("list: status=%d size=%d rows=%d", response.Code, response.Body.Len(), len(items))
+	}
+	for _, key := range []string{"pelican2dSvg", "pelican3dHtml", "audioDataURI", "payload"} {
+		if strings.Contains(response.Body.String(), key) {
+			t.Fatalf("list includes %s", key)
+		}
+	}
+	manual, sample := items[0], items[1]
+	if manual.Source != "manual" || manual.Pelican2DStatus != "skipped" || manual.Pelican3DStatus != "bad" || manual.CacheHitPct != -1 ||
+		sample.Source != "schedule" || sample.ScheduleID != "plan" || sample.ExpectedModel != probe.AstraModel || sample.CacheHitPct != 0 ||
+		sample.HealthOK != 1 || sample.HealthWarn != 1 || sample.HealthBad != 1 || sample.ToolsStatus != "bad" ||
+		sample.TotalSec != 12 || sample.TotalInputTokens != 105 || sample.TotalOutputTokens != 23 ||
+		sample.Pelican2DStatus != "ok" || sample.Pelican3DStatus != "ok" || len(sample.AdvancedTests) != 2 ||
+		sample.AdvancedTests[0].ScorePct != 100 || sample.AdvancedTests[1].Key != "native_audio" || sample.AdvancedTests[1].Status != "warn" {
+		t.Fatalf("summaries: %+v", items)
+	}
+	response = accessRequest(handler, "GET", "/api/records/sample", "", nil)
+	var detail store.Record
+	if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &detail) != nil || detail.Pelican2DSVG != large ||
+		detail.Pelican3DHTML != large || len(detail.AdvancedTests) != 2 || detail.AdvancedTests[1].AudioDataURI != "data:audio/wav;base64,"+large {
+		t.Fatal("missing media in report")
+	}
+}
+
+func TestBatchDeleteRecords(t *testing.T) {
+	backend := newTestBackend(t)
+	for _, id := range []string{"one", "two", "keep"} {
+		if _, err := backend.store.SaveRecord(store.Record{ID: id}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	handler := backend.Handler()
+	for _, input := range []string{`{}`, `{"ids":[]}`, `{"ids":["one"," "]}`, `{"ids":["one",1]}`, `{"ids":["one"]}{}`} {
+		response := accessRequest(handler, "POST", "/api/records/batch-delete", input, nil)
+		if response.Code != http.StatusBadRequest {
+			t.Fatalf("invalid request %s: %d", input, response.Code)
+		}
+	}
+	response := accessRequest(handler, "POST", "/api/records/batch-delete", `{"ids":["one","two","one","missing"]}`, nil)
+	var result struct {
+		OK      bool
+		Deleted int
+	}
+	if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &result) != nil || !result.OK || result.Deleted != 2 {
+		t.Fatalf("delete: %s", response.Body.String())
+	}
+	if items, err := backend.store.ListRecords(10); err != nil || len(items) != 1 || items[0].ID != "keep" {
+		t.Fatalf("remaining records: %+v, %v", items, err)
+	}
+}
+
 func TestAdvancedContextDefault(t *testing.T) {
 	backend := newTestBackend(t)
 	upstream := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {

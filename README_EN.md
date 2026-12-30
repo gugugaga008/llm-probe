@@ -44,6 +44,7 @@
 - **GPT 6.3 Astra only**: Selecting this target enables two optional checks. The offline timeline samples four dated facts and one abstention question. It estimates knowledge coverage, not a training date or proof of browsing. The audio check (v0.6.5) sends a randomized five-second WAV via Chat Completions or Responses (skipped on Anthropic). Replay the original clip in the report to check the note count in each of three groups, the pitch contour, and which group has longer notes.
 - **Interactive test guide**: Open 原理 (`/principles`) to explore all 13 tests step by step. Switch between flat illustrations and a 2.5D isometric workshop, and compare normal and anomalous examples.
 - **Real-Time SSE Streaming**: Streams live progress and incremental updates (`stage`, `sample`, `pelican`, `core_ready`, `pelican_update`, `completed`, `error`, `cancelled`) to the browser.
+- **Audit history (v0.6.6)**: Search, filter, sort and customize columns for the latest 200 records at `/records`. Select runs to compare (including multiple runs on one channel), delete or export as CSV / JSON. Selections persist across filters. With no selection, exports include all filtered rows.
 - **Full Multi-View SPA**: Includes the Audit Console (`/`), Multi-Record Comparison (`/compare`), Audit History (`/records`), Detailed Report (`/records/:id`), Provider Management (`/providers`), and Settings (`/settings`).
 - **Zero-CGO Local Persistence**: Uses pure-Go SQLite (`modernc.org/sqlite` in WAL mode) to persist channels, audit records, and preferences, with one-click database backup.
 - **Secret-Redacted Log Drawer & Download**: In-memory ring buffer (last 1,000 entries) plus daily rotating JSONL log files (14-day retention), automatically redacting API keys and Bearer tokens, with level/category/keyword search and one-click log download.
@@ -206,7 +207,8 @@ All backend endpoints are served under the `/api` prefix:
 - `POST /api/audits/{id}/cancel` — Cancel an active audit run
 
 ### Records & Drawing Retries
-- `GET /api/records` · `GET /api/records/{id}` — List recent records (up to 200) or fetch a single record
+- `GET /api/records` · `GET /api/records/{id}` — List recent summaries (up to 200, without drawings or audio) or fetch a full report
+- `POST /api/records/batch-delete` — Delete records by `{"ids":["rec_1","rec_2"]}` and return the actual `deleted` count
 - `POST /api/records/{id}/retry-pelican` — Retry 2D or 3D drawing independently (supports effort override and prompt reroll)
 - `DELETE /api/records/{id}` · `DELETE /api/records` — Delete a single record or clear all records
 

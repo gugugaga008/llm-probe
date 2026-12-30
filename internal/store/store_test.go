@@ -125,7 +125,13 @@ func TestRecordMigration(t *testing.T) {
 	if _, err = st.SaveRecord(Record{ID: "old"}); err != nil {
 		t.Fatal(err)
 	}
-	for _, col := range []string{"health_checks_json", "total_input_tokens", "total_output_tokens", "total_cached_tokens", "cache_hit_pct", "cache_speedup_pct"} {
+	if err := st.SaveSchedule(Schedule{ID: "existing"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CompleteScheduleRun("existing", ScheduleRun{RecordID: "old", Status: "ok"}, "done", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	for _, col := range []string{"schedule_id", "health_checks_json", "total_input_tokens", "total_output_tokens", "total_cached_tokens", "cache_hit_pct", "cache_speedup_pct"} {
 		if _, err = st.db.Exec("ALTER TABLE records DROP COLUMN " + col); err != nil {
 			t.Fatal(err)
 		}
@@ -142,8 +148,14 @@ func TestRecordMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := st.GetRecord("old")
-	if err != nil || got == nil || got.HealthChecks == nil || len(got.HealthChecks) != 0 || got.CacheHitPct != -1 || got.TotalInputTokens != 0 || got.TotalOutputTokens != 0 || got.TotalCachedTokens != 0 || got.CacheSpeedupPct != 0 {
+	if err != nil || got == nil || got.ScheduleID != "existing" || got.HealthChecks == nil || len(got.HealthChecks) != 0 || got.CacheHitPct != -1 || got.TotalInputTokens != 0 || got.TotalOutputTokens != 0 || got.TotalCachedTokens != 0 || got.CacheSpeedupPct != 0 {
 		t.Fatalf("migrated: %+v, %v", got, err)
+	}
+	if _, err := st.DeleteRecords([]string{"old"}); err != nil {
+		t.Fatal(err)
+	}
+	if runs, err := st.ListScheduleRuns("existing"); err != nil || len(runs) != 1 || runs[0].RecordID != "" || runs[0].Status != "ok" {
+		t.Fatalf("timeline after delete: %+v, %v", runs, err)
 	}
 }
 
