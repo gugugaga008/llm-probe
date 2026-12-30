@@ -40,6 +40,7 @@
 - **Two-Phase Async Execution & Independent Retry**: Core speed and fingerprint results render immediately upon completion while 2D/3D drawings finish asynchronously in the background and patch the saved report; individual 2D or 3D retries, lower-effort retries, and prompt rerolls are supported directly from the report page.
 
 ### 5. Real-Time SSE Pipeline, Side-by-Side Comparison & Local Tooling
+- **Interactive test guide**: Open 原理 (`/principles`) to explore all 11 tests step by step. Switch between flat illustrations and a 2.5D isometric workshop, and compare normal and anomalous examples.
 - **Real-Time SSE Streaming**: Streams live progress and incremental updates (`stage`, `sample`, `pelican`, `core_ready`, `pelican_update`, `completed`, `error`, `cancelled`) to the browser.
 - **Full Multi-View SPA**: Includes the Audit Console (`/`), Multi-Record Comparison (`/compare`), Audit History (`/records`), Detailed Report (`/records/:id`), Provider Management (`/providers`), and Settings (`/settings`).
 - **Zero-CGO Local Persistence**: Uses pure-Go SQLite (`modernc.org/sqlite` in WAL mode) to persist channels, audit records, and preferences, with one-click database backup.

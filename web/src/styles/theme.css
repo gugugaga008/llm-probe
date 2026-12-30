@@ -1180,3 +1180,16 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   .wordmark-en { font-size: 0.9rem; }
   .wordmark, .header-left, .header-right { gap: 2px; }
 }
+
+.principle-shortcut {
+  display: inline-grid; place-items: center; vertical-align: middle; flex: none;
+  width: 18px; height: 18px; margin-inline: 3px; border: 1px solid var(--line-2);
+  border-radius: 50%; color: var(--ink-3); font: 600 12px/1 var(--font-sans); text-decoration: none;
+}
+.principle-shortcut:hover, .principle-shortcut:focus-visible { color: var(--blue); border-color: currentColor; }
+.advanced-test-card > .principle-shortcut { position: absolute; right: 8px; top: 12px; }
+.advanced-test-main strong { padding-right: 20px; }
+.principle-result-row { display: flex; align-items: center; gap: 4px; padding-right: 8px; }
+.principle-result-row > button { min-width: 0; flex: 1; }
+.report-principles { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; color: var(--ink-3); font-size: .78rem; margin: 16px 0; }
+.report-principles strong { color: var(--ink-2); }

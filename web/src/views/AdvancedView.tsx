@@ -3,6 +3,7 @@ import { api } from '../api/client';
 import { ModalMask } from '../components/ModalMask';
 import type { AdvancedRun, AdvancedTestItem, AdvancedTestKey, Channel, ContextLenOption, Effort } from '../types';
 import { CONTEXT_LENGTHS, EFFORT_LABELS } from '../types';
+import { PrincipleShortcut } from '../components/PrincipleShortcut';
 
 const TESTS: { key: AdvancedTestKey; name: string; description: string; meta?: string }[] = [
   { key: 'tokenizer', name: '词表精准核验', description: '检查多语种词表与计数一致性', meta: '离线主流词表对照 · 无需官方 Key' },
@@ -199,6 +200,7 @@ export function AdvancedView({ channels, initialChannelId, initialModel, initial
             <span className={`advanced-check ${checked ? 'checked' : ''}`} aria-hidden="true">{checked ? '✓' : ''}</span>
             <span><strong>{test.name}</strong><small>{test.description}</small></span>
           </button>
+          <PrincipleShortcut topic={test.key} />
           <div className="advanced-context">
             {test.key === 'multi_needle' ? <>
               <span>上下文</span>
@@ -268,15 +270,18 @@ export function AdvancedView({ channels, initialChannelId, initialModel, initial
         const { status, label } = resultStatus(item);
         const open = expanded === item.key;
         return <div key={item.key} className={`advanced-result ${open ? 'open' : ''}`}>
-          <button className="chk-row advanced-result-row" aria-expanded={open} onClick={() => setExpanded(open ? null : item.key)}>
-            <span className={`status-dual ${status}`}><span className="s-dot" />{label}</span>
-            <strong>{item.name}</strong>
-            <span className="advanced-summary">{item.summary}</span>
-            <span className="mono advanced-score">{item.scorePct < 0 ? '--' : <>{item.scorePct}%
-              {item.secondaryMetric && <span className="advanced-pill">{item.secondaryMetric}</span>}
-            </>}</span>
-            <span className="advanced-chevron" aria-hidden="true">⌄</span>
-          </button>
+          <div className="principle-result-row">
+            <button className="chk-row advanced-result-row" aria-expanded={open} onClick={() => setExpanded(open ? null : item.key)}>
+              <span className={`status-dual ${status}`}><span className="s-dot" />{label}</span>
+              <strong>{item.name}</strong>
+              <span className="advanced-summary">{item.summary}</span>
+              <span className="mono advanced-score">{item.scorePct < 0 ? '--' : <>{item.scorePct}%
+                {item.secondaryMetric && <span className="advanced-pill">{item.secondaryMetric}</span>}
+              </>}</span>
+              <span className="advanced-chevron" aria-hidden="true">⌄</span>
+            </button>
+            <PrincipleShortcut topic={item.key} />
+          </div>
           {open && <div className="advanced-detail">
             <p>{item.detail}</p>
             {item.subChecks && <div className="advanced-subchecks">{item.subChecks.map((check) => <span key={check.label} className={`advanced-pill ${check.passed ? 'pass' : 'fail'}`}>{check.passed ? '✓' : '×'} {check.label}{check.detail ? ` · ${check.detail}` : ''}</span>)}</div>}

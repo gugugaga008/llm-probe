@@ -111,6 +111,9 @@ export function Header({
           <button className={`nav-link ${activeKey === 'advanced' ? 'active' : ''}`} data-key="advanced" onClick={() => onNavigate('advanced')}>
             高级测试
           </button>
+          <button className={`nav-link ${activeKey === 'principles' ? 'active' : ''}`} data-key="principles" onClick={() => onNavigate('principles')} data-tip="查看测试原理">
+            原理
+          </button>
           <button className={`nav-link ${activeKey === 'schedules' ? 'active' : ''}`} data-key="schedules" onClick={() => onNavigate('schedules')}>
             计划
           </button>

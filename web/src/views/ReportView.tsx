@@ -6,6 +6,9 @@ import { formatTimeShort, getAuthPct, tierBarCol, tierTextCls, tpsTier, ttftTier
 import { BrandIcon, FingerprintMosaicCanvas, PixelBrandCanvas, inferModelBrand, normalizeSvgForDisplay } from '../components/Icons';
 import { DrawingWaitStage } from '../components/DrawingWaitStage';
 import { AuditProgress } from '../components/AuditProgress';
+import { PrincipleShortcut } from '../components/PrincipleShortcut';
+import { chapters, isPrincipleTopic } from '../components/principles/types';
+import { principleTopicMap } from '../components/principles/registry';
 import { LightboxModal } from '../components/LightboxModal';
 
 interface ReportViewProps {
@@ -29,22 +32,25 @@ function HealthRow({ item }: { item: HealthCheckItem }) {
   const [showRaw, setShowRaw] = useState(false);
   return (
     <div className="health-item">
-      <button
-        type="button"
-        className="cand-row health-row"
-        aria-expanded={open}
-        onClick={() => {
-          setOpen(!open);
-          setShowRaw(false);
-        }}
-      >
-        <strong>{checkName(item)}</strong>
-        <span className="health-summary" title={item.summary}>{item.summary}</span>
-        <span className={`status-dual ${item.status}`}>
-          <span className="s-dot" />{checkStatus[item.status]}
-        </span>
-        <span className="cand-idx" aria-hidden="true">{open ? '▴' : '▾'}</span>
-      </button>
+      <div className="principle-result-row">
+        <button
+          type="button"
+          className="cand-row health-row"
+          aria-expanded={open}
+          onClick={() => {
+            setOpen(!open);
+            setShowRaw(false);
+          }}
+        >
+          <strong>{checkName(item)}</strong>
+          <span className="health-summary" title={item.summary}>{item.summary}</span>
+          <span className={`status-dual ${item.status}`}>
+            <span className="s-dot" />{checkStatus[item.status]}
+          </span>
+          <span className="cand-idx" aria-hidden="true">{open ? '▴' : '▾'}</span>
+        </button>
+        {isPrincipleTopic(item.key) && <PrincipleShortcut topic={item.key} />}
+      </div>
       {open && (
         <div className="health-detail">
           <div>{item.detail || item.summary}</div>
@@ -167,7 +173,7 @@ export function ReportView({
       {/* 4-Column Speed & Verdict Strip */}
       <div className="report-meta-strip">
         <div className="rm-cell">
-          <div className="rm-lbl">正文首字延迟 (TTFT)</div>
+          <div className="rm-lbl">正文首字延迟 (TTFT) <PrincipleShortcut topic="speed" /></div>
           <div className={`rm-val ${tierTextCls(tTtft)}`}>{record.ttftText.toFixed(2)}s</div>
           <div className="rm-sub">
             {record.ttftThink !== null
@@ -211,6 +217,7 @@ export function ReportView({
               : record.tokenizerOk
                 ? '分词器计数正常'
                 : '分词器计数偏移'}
+            {!isPartialRank && <PrincipleShortcut topic="tokenizer" />}
           </div>
         </div>
         <div className="rm-cell">
@@ -235,6 +242,7 @@ export function ReportView({
           <div className="sec-bar">
             <div className="sec-title">
               <span>01 · 模型指纹判定（Dubias）</span>
+              <PrincipleShortcut topic="fingerprint" />
             </div>
             <span className="mono" style={{ fontSize: '0.76rem', color: 'var(--ink-3)' }}>
               {record.baseUrl} / {record.declaredModel}
@@ -386,6 +394,13 @@ export function ReportView({
           </div>
         </section>
       )}
+
+      <nav className="report-principles" aria-label="高级测试原理">
+        <strong>高级测试原理</strong>
+        {(['tokenizer', ...chapters.高级压测] as const).map(id => (
+          <span key={id}>{principleTopicMap[id].title} <PrincipleShortcut topic={id} /></span>
+        ))}
+      </nav>
 
       {/* Single-Station 2D & 3D Pelican Visuals */}
       {(pending2d ||

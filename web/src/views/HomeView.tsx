@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { AuditOptions, AuditRecord, AuditStage, Channel, DrawPool, DrawPromptMode, Effort, HealthCheckItem, LibraryInfo, PelicanMode, ProxyConfig, RefModel } from '../types';
 import { formatTps, verdictLabel } from '../utils/audit';
 import { AuditProgress } from '../components/AuditProgress';
+import { PrincipleShortcut } from '../components/PrincipleShortcut';
 import { PROTO_INFO } from '../types';
 import {
   calcComposite,
@@ -421,7 +422,7 @@ export function HomeView({
               </div>
 
               <div style={{ display: 'inline-flex', alignItems: 'center' }}>
-                <span className="micro-k">指纹</span>
+                <span className="micro-k">指纹 <PrincipleShortcut topic="fingerprint" /></span>
                 <div className="seg">
                   {[0, 1, 2, 3].map((n) => (
                     <button
@@ -535,6 +536,7 @@ export function HomeView({
                   onChange={(e) => onChangeOpts({ tokenizer: e.target.checked })}
                 />
                 分词器核验
+                <PrincipleShortcut topic="tokenizer" />
               </label>
               <label className="chk">
                 <input
@@ -544,6 +546,7 @@ export function HomeView({
                   onChange={(event) => onChangeOpts({ checkHealth: event.target.checked })}
                 />
                 基础体检（规范 / 参数 / 设定 / 重复加速）
+                <PrincipleShortcut topic="protocol" />
               </label>
               <label className="chk">
                 <input
@@ -553,6 +556,7 @@ export function HomeView({
                   onChange={(event) => onChangeOpts({ checkTools: event.target.checked })}
                 />
                 插件与格式能力
+                <PrincipleShortcut topic="tools" />
               </label>
             </div>
           </div>

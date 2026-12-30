@@ -38,6 +38,7 @@ import { ReportView } from './views/ReportView';
 import { SettingsView } from './views/SettingsView';
 import { AdvancedView } from './views/AdvancedView';
 import { SchedulesView } from './views/SchedulesView';
+import { PrinciplesView } from './views/PrinciplesView';
 
 type AuditEvents = AuditEventPayloads & { sample: LiveSampleState };
 
@@ -78,7 +79,7 @@ const DEFAULT_DRAW_POOL: DrawPool = {
   scenes: ['晨雾山谷', '日出湖面', '樱花溪流', '霓虹雨夜', '雪落竹林', '星海云端', '秋日银杏大道', '荷塘月色'],
 };
 
-function parsePathname(pathname: string): { view: ViewName; reportId: string | null } {
+function parsePathname(pathname: string): { view: ViewName; reportId: string | null; principleTopic?: string } {
   const base = getBasePath();
   if (base && pathname.startsWith(base + '/')) pathname = pathname.slice(base.length);
   const clean = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname || '/';
@@ -89,6 +90,8 @@ function parsePathname(pathname: string): { view: ViewName; reportId: string | n
   if (clean === '/settings') return { view: 'settings', reportId: null };
   if (clean === '/advanced') return { view: 'advanced', reportId: null };
   if (clean === '/schedules') return { view: 'schedules', reportId: null };
+  const principleMatch = clean.match(/^\/principles(?:\/([^/]+))?$/);
+  if (principleMatch) return { view: 'principles', reportId: null, principleTopic: principleMatch[1] };
   const recMatch = clean.match(/^\/(?:records|reports)\/(.+)$/);
   if (recMatch) {
     try {
@@ -100,7 +103,7 @@ function parsePathname(pathname: string): { view: ViewName; reportId: string | n
   return { view: 'home', reportId: null };
 }
 
-function buildPathForView(view: ViewName, reportId?: string | null): string {
+function buildPathForView(view: ViewName, routeId?: string | null): string {
   switch (view) {
     case 'home':
       return '/';
@@ -113,11 +116,13 @@ function buildPathForView(view: ViewName, reportId?: string | null): string {
     case 'settings':
       return '/settings';
     case 'report':
-      return reportId ? `/records/${encodeURIComponent(reportId)}` : '/records';
+      return routeId ? `/records/${encodeURIComponent(routeId)}` : '/records';
     case 'advanced':
       return '/advanced';
     case 'schedules':
       return '/schedules';
+    case 'principles':
+      return routeId ? `/principles/${encodeURIComponent(routeId)}` : '/principles';
   }
 }
 
@@ -142,6 +147,7 @@ function makePendingSamples(count: number): LiveSampleState[] {
 export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lowCodes: boolean }) {
   const [initialRoute] = useState(() => parsePathname(window.location.pathname));
   const [view, setView] = useState<ViewName>(initialRoute.view);
+  const [principleTopic, setPrincipleTopic] = useState<string | undefined>(initialRoute.principleTopic);
   const [prevView, setPrevView] = useState<ViewName>(initialRoute.view === 'report' ? 'history' : initialRoute.view);
   const [railOpen, setRailOpen] = useState(false);
   const [narrow, setNarrow] = useState(narrowViewport.matches);
@@ -416,6 +422,7 @@ export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lo
         setPrevView(parsed.view);
       }
       setView(parsed.view);
+      setPrincipleTopic(parsed.principleTopic);
       setActiveReportId(parsed.reportId);
       setNotFoundReportId(null);
     };
@@ -453,15 +460,16 @@ export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lo
   }, [loading, view, activeReportId, records, notFoundReportId]);
 
   const navigate = useCallback(
-    (next: ViewName, reportId?: string) => {
+    (next: ViewName, routeId?: string) => {
       if (narrowViewport.matches) setRailOpen(false);
       if (next !== 'report') setPrevView(next);
-      if (next === 'report' && reportId !== undefined) {
-        setActiveReportId(reportId);
+      if (next === 'report' && routeId !== undefined) {
+        setActiveReportId(routeId);
         setNotFoundReportId(null);
       }
       setView(next);
-      const targetPath = buildPathForView(next, next === 'report' ? (reportId ?? activeReportId) : undefined);
+      if (next === 'principles') setPrincipleTopic(routeId);
+      const targetPath = buildPathForView(next, next === 'report' ? (routeId ?? activeReportId) : routeId);
       pushRoute(targetPath);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     },
@@ -1096,6 +1104,8 @@ export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lo
                 loadSchedules={loadSchedules}
                 onOpenRecord={(id) => handleOpenReport(records.find((record) => record.id === id) || ({ id } as AuditRecord))}
               />
+            ) : view === 'principles' ? (
+              <PrinciplesView topicId={principleTopic} onNavigate={navigate} />
             ) : activeReport ? (
               <ReportView
                 key={activeReport.id}
