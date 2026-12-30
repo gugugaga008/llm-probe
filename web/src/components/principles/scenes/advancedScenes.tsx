@@ -60,14 +60,25 @@ export function KnowledgeScene({ style, mode, step }: PrincipleSceneProps) {
   </>;
 }
 
-function WaveBars({ iso }: { iso: boolean }) {
-  return <>{[0,1,2,3].map(index => <At key={index} x={index*38-57} y={0}>
-    <g className="pr-grow" style={delay(index*.22)}>
-      {iso ? <IsoBox x={0} y={0} width={20} depth={20} height={42+index*28} tone={tones[index]}/> :
-        <rect x="-13" y={-42-index*28} width="26" height={42+index*28} rx="12" fill={paint(tones[index])} stroke={palette[tones[index]][2]} strokeWidth="3"/>}
-      <path d={`M-6 ${-21-index*28}v-6m6 10v-15m6 11v-6`} stroke={navy} strokeWidth="3" strokeLinecap="round"/>
-    </g>
-  </At>)}</>;
+function ToneGroups({ iso }: { iso: boolean }) {
+  const groups = [
+    { center: -84, notes: [-10,10], height: 52, long: false, wait: 0 },
+    { center: 0, notes: [-36,0,36], height: 120, long: true, wait: .8 },
+    { center: 84, notes: [0], height: 52, long: false, wait: 2.3 },
+  ];
+  return <>{groups.map(({center,notes,height,long,wait}) => {
+    const width = long ? 28 : 12;
+    const tone = long ? 'purple' : 'blue';
+    return <At key={center} x={center} y={0}>
+      {notes.map((left,index) => <At key={left} x={left} y={0}>
+        <g className="pr-grow" style={delay(wait+index*(long ? .4 : .2))}>
+          {iso ? <IsoBox x={0} y={0} width={width} depth={6} height={height} tone={tone}/> :
+            <rect x={-width/2} y={-height} width={width} height={height} rx="6" fill={paint(tone)} stroke={palette[tone][2]} strokeWidth="2"/>}
+        </g>
+      </At>)}
+      <Tag x={0} y={-height-33} width={72} tone={tone} wait={wait}>{notes.length} {long ? '长' : '短'}</Tag>
+    </At>;
+  })}</>;
 }
 
 function Cassette() {
@@ -92,8 +103,8 @@ export function AudioScene({ style, mode, step }: PrincipleSceneProps) {
       <IsoConveyor x={500} y={base-161/cos30} length={322}/>
     </> : <Belt x={178} y={base-21} length={644}/>}
     <At x={178} y={base}>
-      <Plinth iso={iso} tone="blue"><At x={0} y={-24}><WaveBars iso={iso}/></At></Plinth>
-      <Tag x={0} y={324-base} width={185}>Go · 波形合成</Tag>
+      <Plinth iso={iso} tone="blue"><At x={0} y={iso ? -8 : -20}><ToneGroups iso={iso}/></At></Plinth>
+      <Tag x={0} y={324-base} width={210}>柱高看音高 · 柱宽看时长</Tag>
     </At>
     <At x={822} y={base}>
       <Plinth iso={iso} tone="mint">
@@ -115,7 +126,7 @@ export function AudioScene({ style, mode, step }: PrincipleSceneProps) {
     </At>
     {step === 2 && !blocked && <Ride path={`M540 ${iso ? 136 : 173}Q640 32 819 ${base-91}`} duration={1.8}><At x={0} y={0} scale={.72}><Cassette/></At></Ride>}
     <Tag x={500} y={310} width={331} tone={blocked ? 'pink' : step === 3 ? 'mint' : 'purple'}>
-      {['8 kHz · 16 bit · 单声道','WAV + 文字',blocked ? '请求被拒绝' : 'HTTP 200',blocked ? '听辨未执行' : '{"beeps":4,"trend":"rising"}'][step]}
+      {['三组节拍 · 低 → 高 → 低','5 秒 WAV + 听辨问题',blocked ? '请求被拒绝' : 'HTTP 200',blocked ? '听辨未执行' : '2 / 3 / 1 声 · 先升后降 · 第 2 组长音'][step]}
     </Tag>
   </>;
 }
