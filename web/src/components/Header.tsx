@@ -3,6 +3,7 @@ import type { ThemeMode, ViewName } from '../types';
 import { ModelLensLogo } from './Icons';
 
 interface HeaderProps {
+  onLogout?: () => void;
   view: ViewName;
   prevView: ViewName;
   recordsCount: number;
@@ -17,6 +18,7 @@ interface HeaderProps {
 }
 
 export function Header({
+  onLogout,
   view,
   prevView,
   recordsCount,
@@ -132,6 +134,7 @@ export function Header({
         </nav>
 
         <div className="header-right">
+          {onLogout && <button className="btn-quiet header-logout" onClick={onLogout}>退出登录</button>}
           <button
             className="btn-icon"
             onClick={onOpenLogs}

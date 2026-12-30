@@ -31,6 +31,10 @@ func TestNormalizeProxyURL(t *testing.T) {
 func TestResolveProxyModes(t *testing.T) {
 	c := NewClient()
 	ctx := context.Background()
+	cfgCustom := c.ConfigureProxy(ctx, "custom", "http://192.0.2.1:7890")
+	if cfgCustom.Mode != "custom" || cfgCustom.EffectiveURL != "http://192.0.2.1:7890" || !cfgCustom.EffectiveEnabled {
+		t.Fatal("custom proxy was not applied")
+	}
 
 	// Mode off must never return a proxy URL.
 	cfgOff := c.ConfigureProxy(ctx, "off", "http://127.0.0.1:7890")
@@ -56,6 +60,21 @@ func TestResolveProxyModes(t *testing.T) {
 		lr, _ := http.NewRequest("GET", localURL, nil)
 		if lp, err := c.resolveProxy(lr); err != nil || lp != nil {
 			t.Fatalf("expected local host %s to bypass proxy, got %v err=%v", localURL, lp, err)
+		}
+	}
+}
+
+func TestAutoProxyPorts(t *testing.T) {
+	ports := make(map[int]bool)
+	for _, candidate := range commonProxyPorts {
+		ports[candidate.port] = true
+	}
+	if ports[9090] {
+		t.Fatal("Mihomo REST controller must not be auto-detected")
+	}
+	for _, port := range []int{7890, 7897, 10809, 10808, 1087, 8118, 20171} {
+		if !ports[port] {
+			t.Errorf("missing proxy port %d", port)
 		}
 	}
 }

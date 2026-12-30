@@ -44,7 +44,7 @@
 - **Full Multi-View SPA**: Includes the Audit Console (`/`), Multi-Record Comparison (`/compare`), Audit History (`/records`), Detailed Report (`/records/:id`), Provider Management (`/providers`), and Settings (`/settings`).
 - **Zero-CGO Local Persistence**: Uses pure-Go SQLite (`modernc.org/sqlite` in WAL mode) to persist channels, audit records, and preferences, with one-click database backup.
 - **Secret-Redacted Log Drawer & Download**: In-memory ring buffer (last 1,000 entries) plus daily rotating JSONL log files (14-day retention), automatically redacting API keys and Bearer tokens, with level/category/keyword search and one-click log download.
-- **Auto-Detect Local Proxy**: Supports `auto`, `on`, and `off` (direct) modes, concurrently inspecting proxy environment variables and scanning 17 common local proxy ports (Clash/Mihomo `7890/7897/7891`, v2rayN `10808/10809`, Surge `6152/6153`, Sing-box `2080/2081`, etc.) while automatically bypassing `localhost` / `127.0.0.1`.
+- **Local Proxy**: Supports `auto`, `on`, `custom` (explicit URL), and `off` (direct). Detection checks proxy environment variables and common local ports, excluding the Mihomo controller port `9090`. Local addresses bypass the proxy.
 - **UI Appearance Customization**: Supports `light / dark / warm` themes, `clean / dots / paper` background textures, `compact / comfortable / spacious` density modes, and `90% / 100% / 110%` UI scaling.
 
 ---
@@ -124,6 +124,13 @@ http://127.0.0.1:8080
 | --- | --- | --- |
 | `-addr` | `127.0.0.1:8080` | HTTP listen address and port |
 | `-data-dir` | `~/Documents` (auto-isolated) | Root data directory; ModelLens automatically isolates data inside `ModelLens-Data/` |
+| `-base-path` | Empty | Public prefix such as `/modellens`, or `MODELLENS_BASE_PATH` |
+| `-auth-user` | Empty | Username, or `MODELLENS_AUTH_USER` |
+| `-auth-pass` | Empty | Password; prefer `MODELLENS_AUTH_PASS` to avoid exposing it in process arguments |
+
+Login requires **both** credentials to be nonempty. For public deployments set both in a restricted environment file and keep the listener on loopback. An HTTPS reverse proxy can use `location /modellens/` with `proxy_pass http://127.0.0.1:8080/;`. Overwrite `Host`, `X-Real-IP`, and `X-Forwarded-Proto` and disable `proxy_buffering` for SSE. Public `/api/health` returns only `{"ok":true}` when login is enabled.
+
+Sessions last seven days. Unless you supply `MODELLENS_AUTH_SECRET`, the signing secret persists in `ModelLens-Data/.auth_secret`. Changing credentials or the secret and restarting invalidates old sessions. Login does not encrypt SQLite; restrict access to the data directory.
 
 Example:
 

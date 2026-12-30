@@ -248,7 +248,7 @@ export interface ProxyCandidate {
 }
 
 export interface ProxyConfig {
-  mode: 'auto' | 'on' | 'off';
+  mode: 'auto' | 'on' | 'custom' | 'off';
   url: string;
   effectiveEnabled: boolean;
   effectiveUrl: string;

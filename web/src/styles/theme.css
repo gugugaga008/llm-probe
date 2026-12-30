@@ -162,6 +162,23 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 }
 .tag-m { display: inline-block; vertical-align: middle; }
 
+.login-page { min-height: 100dvh; display: grid; place-items: center; padding: 24px; background: var(--bg); }
+.login-form { display: grid; gap: 20px; width: min(100%, 330px); }
+.login-brand {
+  display: flex; align-items: center; gap: 10px; padding-bottom: 24px; margin-bottom: 6px;
+  border-bottom: 1px solid var(--ink); font-weight: 700; font-size: 1.5rem; letter-spacing: -0.04em;
+}
+.login-brand span { font-size: 1rem; color: var(--ink-3); font-weight: 400; }
+.login-form label { display: grid; gap: 7px; font-size: 0.88rem; font-weight: 500; }
+.login-form .input { width: 100%; height: 42px; font-size: 16px; }
+.login-form [role=alert] { border-left: 2px solid var(--ink); padding-left: 10px; font-size: 0.88rem; }
+.login-form button { margin-top: 6px; justify-content: center; }
+.header-right .header-logout { color: var(--ink-3); padding-inline: 4px; }
+@media (max-width: 420px) {
+  .header-inner:has(.header-logout) .header-add span { display: none; }
+  .header-inner:has(.header-logout) .wordmark-en { display: none; }
+}
+
 /* Header */
 .site-header {
   position: sticky; top: 0; z-index: 40; height: 56px;

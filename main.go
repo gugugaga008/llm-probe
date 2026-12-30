@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
+	"os"
 	"time"
 
 	"modellens/internal/api"
@@ -26,6 +27,13 @@ var embeddedWeb embed.FS
 func main() {
 	addr := flag.String("addr", "127.0.0.1:8080", "HTTP listen address")
 	dataDir := flag.String("data-dir", "", "Root data directory (auto-isolated under ModelLens-Data/)")
+	basePath := flag.String("base-path", os.Getenv("MODELLENS_BASE_PATH"), "Public URL prefix (e.g. /modellens)")
+	authUser := flag.String("auth-user", os.Getenv("MODELLENS_AUTH_USER"), "Login username")
+	authPass := os.Getenv("MODELLENS_AUTH_PASS")
+	flag.Func("auth-pass", "Login password (prefer MODELLENS_AUTH_PASS)", func(value string) error {
+		authPass = value
+		return nil
+	})
 	flag.Parse()
 
 	root := *dataDir
@@ -78,14 +86,18 @@ func main() {
 	}
 
 	srv := api.NewServer(st, client, fpMgr, rn, plans, lg, isolatedDir, distFS)
+	if err := srv.ConfigureAccess(*basePath, *authUser, authPass, os.Getenv("MODELLENS_AUTH_SECRET")); err != nil {
+		log.Fatalf("configure access: %v", err)
+	}
+	publicAddr := *addr + srv.BasePath()
 	proxyLine := "直连模式"
 	if pCfg.EffectiveEnabled && pCfg.EffectiveURL != "" {
 		proxyLine = fmt.Sprintf("已开启 (%s, 模式: %s)", pCfg.EffectiveURL, pCfg.Mode)
 	} else if pCfg.Mode == "off" {
 		proxyLine = "直连模式 (已手动关闭)"
 	}
-	lg.Info("system", fmt.Sprintf("ModelLens 镜测已启动 http://%s", *addr), map[string]any{"dataDir": isolatedDir, "logDir": lg.LogDir(), "proxy": proxyLine})
-	fmt.Printf("\n  ModelLens 镜测已启动\n  访问地址: http://%s\n  数据目录: %s\n  日志目录: %s\n  网络代理: %s\n\n", *addr, isolatedDir, lg.LogDir(), proxyLine)
+	lg.Info("system", fmt.Sprintf("ModelLens 镜测已启动 http://%s", publicAddr), map[string]any{"dataDir": isolatedDir, "logDir": lg.LogDir(), "proxy": proxyLine})
+	fmt.Printf("\n  ModelLens 镜测已启动\n  访问地址: http://%s\n  数据目录: %s\n  日志目录: %s\n  网络代理: %s\n\n", publicAddr, isolatedDir, lg.LogDir(), proxyLine)
 	if err := http.ListenAndServe(*addr, srv.Handler()); err != nil {
 		log.Fatalf("server stopped: %v", err)
 	}

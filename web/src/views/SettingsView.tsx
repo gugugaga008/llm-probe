@@ -21,7 +21,7 @@ interface SettingsViewProps {
   onBackupDirSave: (dir: string) => Promise<boolean>;
   onDrawTimeoutSave: (sec: number) => Promise<void>;
   onLibraryUpdate: (lib: LibraryInfo) => void;
-  onProxySave: (mode: 'auto' | 'on' | 'off', url: string) => Promise<void>;
+  onProxySave: (mode: ProxyConfig['mode'], url: string) => Promise<void>;
   onProxyUpdate: (p: ProxyConfig) => void;
   notify: (msg: string, type?: 'ok' | 'warn' | 'info') => void;
 }
@@ -140,7 +140,7 @@ export function SettingsView({
   };
 
   const handleApplyProxyUrl = async () => {
-    await onProxySave('on', proxyUrlInput.trim());
+    await onProxySave('custom', proxyUrlInput.trim());
   };
 
   const handleSync = async () => {
@@ -343,7 +343,7 @@ export function SettingsView({
               ] as Array<['auto' | 'on' | 'off', string, string]>).map(([m, lbl, tip]) => (
                 <button
                   key={m}
-                  className={`seg-b ${proxy.mode === m ? 'active' : ''}`}
+                  className={`seg-b ${(proxy.mode === 'custom' ? 'on' : proxy.mode) === m ? 'active' : ''}`}
                   style={{ flex: 1 }}
                   onClick={() => void onProxySave(m, proxyUrlInput.trim())}
                   data-tip={tip}

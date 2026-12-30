@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -34,6 +35,8 @@ type Server struct {
 	logger      *logger.Logger
 	isolatedDir string
 	staticFS    fs.FS
+	basePath    string
+	auth        *authState
 }
 
 func NewServer(st *store.Store, client *provider.Client, fpMgr *probe.FingerprintManager, rn *runner.Runner, plans *scheduler.Scheduler, lg *logger.Logger, isolatedDir string, staticFS fs.FS) *Server {
@@ -108,6 +111,12 @@ func (s *Server) Handler() http.Handler {
 				http.NotFound(w, r)
 				return
 			}
+			head := `<head><base href="` + s.basePath + `/">`
+			if s.basePath != "" {
+				head += `<script>window.__MODELLENS_BASE__="` + s.basePath + `";</script>`
+			}
+			indexBytes = bytes.Replace(indexBytes, []byte("<head>"), []byte(head), 1)
+			w.Header().Set("Cache-Control", "no-cache")
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			_, _ = w.Write(indexBytes)
 		}
@@ -139,7 +148,24 @@ func (s *Server) Handler() http.Handler {
 		})
 	}
 
-	return withCORS(mux)
+	handler := s.withAccess(withCORS(mux))
+	if s.auth != nil {
+		handler = http.NewCrossOriginProtection().Handler(handler)
+	}
+	if s.basePath == "" {
+		return handler
+	}
+	prefixed := http.StripPrefix(s.basePath, handler)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == s.basePath:
+			http.Redirect(w, r, s.basePath+"/", http.StatusMovedPermanently)
+		case strings.HasPrefix(r.URL.Path, s.basePath+"/"):
+			prefixed.ServeHTTP(w, r)
+		default:
+			handler.ServeHTTP(w, r)
+		}
+	})
 }
 
 func withCORS(next http.Handler) http.Handler {

@@ -44,7 +44,7 @@
 - **完整页面视图**：内置控制台（`/`）、多记录横向对比（`/compare`）、历史记录管理（`/records`）、详细评测报告（`/records/:id`）、渠道管理（`/providers`）与偏好设置（`/settings`）。
 - **零 CGO 本地持久化**：采用纯 Go SQLite（`modernc.org/sqlite`，开启 WAL 模式）存储渠道、记录与偏好，支持一键数据库热备份。
 - **日志抽屉与密钥脱敏**：内存环形缓冲（最近 1,000 条）+ 按天滚动的 JSONL 日志文件（保留 14 天），自动脱敏 API Key 与 Bearer Token，支持前端按级别/分类/关键词检索与一键下载。
-- **本地代理自动探测**：支持 `auto`（自动）/ `on`（开启）/ `off`（直连）三种模式，并发检测系统代理环境变量及 17 个常见本地代理端口（如 Clash/Mihomo `7890/7897/7891`、v2rayN `10808/10809`、Surge `6152/6153`、Sing-box `2080/2081` 等），且自动对 `localhost` / `127.0.0.1` 绕行直连。
+- **本地代理自动探测**：支持 `auto`（自动）/ `on`（开启）/ `custom`（指定地址）/ `off`（直连）。检测系统代理环境变量及常用端口，不扫描 Mihomo 控制端口 `9090`。本机地址自动直连。
 - **界面外观定制**：支持 `light / dark / warm` 三套主题、`clean / dots / paper` 三种背景纹理、`compact / comfortable / spacious` 密度切换及 `90% / 100% / 110%` 缩放比例。
 
 ---
@@ -124,6 +124,13 @@ http://127.0.0.1:8080
 | --- | --- | --- |
 | `-addr` | `127.0.0.1:8080` | HTTP 服务监听地址与端口 |
 | `-data-dir` | `~/Documents`（自动隔离） | 数据根目录，程序会自动在其下创建并使用 `ModelLens-Data/` 子目录 |
+| `-base-path` | 空 | 外部路径前缀，如 `/modellens`，也可设 `MODELLENS_BASE_PATH` |
+| `-auth-user` | 空 | 用户名，也可设 `MODELLENS_AUTH_USER` |
+| `-auth-pass` | 空 | 密码，建议通过 `MODELLENS_AUTH_PASS` 提供，避免出现在进程参数中 |
+
+仅当用户名和密码均非空时才启用登录。公网部署请使用受限权限的环境文件，同时设置两项，保持后端监听回环地址。HTTPS 反代可用 `location /modellens/` 配合 `proxy_pass http://127.0.0.1:8080/;`，覆盖 `Host`、`X-Real-IP` 和 `X-Forwarded-Proto`，关闭 `proxy_buffering` 以支持 SSE。未登录时 `/api/health` 仅返回 `{"ok":true}`。
+
+会话有效期为 7 天。未指定 `MODELLENS_AUTH_SECRET` 时会自动生成 `ModelLens-Data/.auth_secret`，重启后继续使用。修改账号、密码或签名密钥并重启会使原会话失效。登录保护不加密 SQLite 数据库，请限制数据目录的访问权限。
 
 示例：
 

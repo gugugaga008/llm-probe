@@ -59,6 +59,19 @@ export function LogDrawer({ filters, onFiltersChange, onClose, notify }: LogDraw
     return () => window.clearInterval(t);
   }, [autoRefresh, load]);
 
+  const download = async () => {
+    try {
+      const response = await api.downloadLogs();
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(await response.blob());
+      link.download = response.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1] || 'modellens.log';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    } catch (err) {
+      notify(`下载日志失败：${(err as Error).message}`, 'warn');
+    }
+  };
+
   const handleClear = async () => {
     try {
       await api.clearLogs(false);
@@ -91,14 +104,14 @@ export function LogDrawer({ filters, onFiltersChange, onClose, notify }: LogDraw
               />
               自动刷新
             </label>
-            <a
+            <button
               className="btn-line"
               style={{ height: 30, textDecoration: 'none' }}
-              href="/api/logs/download"
+              onClick={download}
               data-tip="下载今日完整 JSONL 日志文件"
             >
               下载 .log
-            </a>
+            </button>
             <RefreshButton style={{ height: 30 }} onClick={() => void load()}>
               刷新
             </RefreshButton>

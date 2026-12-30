@@ -24,7 +24,7 @@ type ProxyCandidate struct {
 
 // ProxyConfig represents both the user's preference and the effective runtime proxy state.
 type ProxyConfig struct {
-	Mode             string           `json:"mode"` // "auto" | "on" | "off"
+	Mode             string           `json:"mode"`
 	URL              string           `json:"url"`
 	EffectiveEnabled bool             `json:"effectiveEnabled"`
 	EffectiveURL     string           `json:"effectiveUrl"`
@@ -52,7 +52,6 @@ var commonProxyPorts = []commonProxyPort{
 	{2081, "http", "Sing-box HTTP"},
 	{8118, "http", "Privoxy"},
 	{8888, "http", "Charles / Proxyman"},
-	{9090, "http", "通用本地代理"},
 	{12334, "http", "Hiddify"},
 	{20171, "http", "v2rayA HTTP"},
 }
@@ -193,7 +192,7 @@ func DetectLocalProxies(ctx context.Context) []ProxyCandidate {
 // ConfigureProxy updates the Client's live proxy routing policy and probes reachable local proxies.
 func (c *Client) ConfigureProxy(ctx context.Context, mode, customURL string) ProxyConfig {
 	m := strings.ToLower(strings.TrimSpace(mode))
-	if m != "on" && m != "off" && m != "auto" {
+	if m != "on" && m != "custom" && m != "off" && m != "auto" {
 		m = "auto"
 	}
 	customURL = strings.TrimSpace(customURL)
@@ -210,9 +209,9 @@ func (c *Client) ConfigureProxy(ctx context.Context, mode, customURL string) Pro
 	case "off":
 		cfg.EffectiveEnabled = false
 		cfg.EffectiveURL = ""
-	case "on":
+	case "on", "custom":
 		raw := customURL
-		if raw == "" && len(detected) > 0 {
+		if m == "on" && raw == "" && len(detected) > 0 {
 			raw = detected[0].URL
 		}
 		if raw != "" {

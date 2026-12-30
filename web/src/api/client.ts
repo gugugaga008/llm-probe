@@ -19,19 +19,61 @@ import type {
   ScheduleRun,
 } from '../types';
 
-async function req<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, {
+export interface AuthStatus {
+  enabled: boolean;
+  authenticated: boolean;
+  username?: string;
+}
+
+export function getBasePath() {
+  return (window as Window & { __MODELLENS_BASE__?: string }).__MODELLENS_BASE__ || '';
+}
+
+export function apiUrl(path: string) {
+  return getBasePath() + path;
+}
+
+function requireLogin() {
+  window.dispatchEvent(new Event('modellens:unauthorized'));
+}
+
+async function request(url: string, init?: RequestInit) {
+  const res = await fetch(apiUrl(url), {
     headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) },
     ...init,
   });
-  const data = await res.json().catch(() => ({}));
+  if (res.status === 401 && url !== '/api/auth/login') requireLogin();
   if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
     throw new Error((data as { error?: string }).error || `HTTP ${res.status}`);
   }
-  return data as T;
+  return res;
+}
+
+async function req<T>(url: string, init?: RequestInit): Promise<T> {
+  return (await request(url, init)).json();
+}
+
+export function eventStream(path: string) {
+  const source = new EventSource(apiUrl(path));
+  source.addEventListener('error', (event) => {
+    if (event instanceof MessageEvent) return;
+    void api.authStatus().then((status) => {
+      if (status.enabled && !status.authenticated) {
+        source.close();
+        requireLogin();
+      }
+    }).catch(() => {});
+  });
+  return source;
 }
 
 export const api = {
+  authStatus: () => req<AuthStatus>('/api/auth/status'),
+  login: (username: string, password: string) =>
+    req<{ ok: boolean; username: string }>('/api/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) }),
+  logout: () => req<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
+  downloadLogs: () => request('/api/logs/download'),
   health: () => req<{ ok: boolean; library: LibraryInfo }>('/api/health'),
 
   listChannels: () => req<Channel[]>('/api/channels'),
@@ -132,7 +174,7 @@ export const api = {
     error?: (payload: { error: string }) => void;
     cancelled?: (payload: { message: string }) => void;
   }) => {
-    const source = new EventSource(`/api/advanced-tests/${id}/events`);
+    const source = eventStream(`/api/advanced-tests/${id}/events`);
     (['adv_stage', 'adv_item_start', 'adv_item_done', 'adv_completed', 'error', 'cancelled'] as const).forEach((event) => {
       source.addEventListener(event, (message) => {
         try { handlers[event]?.(JSON.parse((message as MessageEvent).data)); } catch { /* ignore malformed event */ }

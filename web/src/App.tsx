@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { api } from './api/client';
+import { api, eventStream, getBasePath } from './api/client';
 import type {
   AuditEventPayloads,
   AuditOptions,
@@ -79,6 +79,8 @@ const DEFAULT_DRAW_POOL: DrawPool = {
 };
 
 function parsePathname(pathname: string): { view: ViewName; reportId: string | null } {
+  const base = getBasePath();
+  if (base && pathname.startsWith(base + '/')) pathname = pathname.slice(base.length);
   const clean = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname || '/';
   if (clean === '/' || clean === '') return { view: 'home', reportId: null };
   if (clean === '/compare') return { view: 'compare', reportId: null };
@@ -120,6 +122,7 @@ function buildPathForView(view: ViewName, reportId?: string | null): string {
 }
 
 function pushRoute(targetPath: string) {
+  targetPath = getBasePath() + targetPath;
   if (window.location.pathname !== targetPath) {
     window.history.pushState(null, '', targetPath);
   }
@@ -136,7 +139,7 @@ function makePendingSamples(count: number): LiveSampleState[] {
   }));
 }
 
-export function App() {
+export function App({ onLogout }: { onLogout?: () => Promise<void> }) {
   const [initialRoute] = useState(() => parsePathname(window.location.pathname));
   const [view, setView] = useState<ViewName>(initialRoute.view);
   const [prevView, setPrevView] = useState<ViewName>(initialRoute.view === 'report' ? 'history' : initialRoute.view);
@@ -478,7 +481,7 @@ export function App() {
     [notify]
   );
 
-  const handleProxySave = async (mode: 'auto' | 'on' | 'off', url: string) => {
+  const handleProxySave = async (mode: ProxyConfig['mode'], url: string) => {
     try {
       const res = await api.putSettings({ proxy_mode: mode, proxy_url: url });
       if (res.proxy) {
@@ -657,7 +660,7 @@ export function App() {
         const { runId: newRunId } = await api.startAudit(payload);
         setRunId(newRunId);
 
-        const es = new EventSource(`/api/audits/${newRunId}/events`);
+        const es = eventStream(`/api/audits/${newRunId}/events`);
         esRef.current = es;
         let checks: HealthCheckItem[] = [];
         const mergeLiveRecord = (record: AuditRecord) => {
@@ -930,6 +933,7 @@ export function App() {
   return (
     <>
       <Header
+        onLogout={onLogout && (() => void onLogout().catch(() => notify('退出失败，请重试', 'warn')))}
         view={view}
         prevView={prevView}
         recordsCount={records.length}
