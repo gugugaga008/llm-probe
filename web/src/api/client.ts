@@ -23,6 +23,13 @@ export interface AuthStatus {
   enabled: boolean;
   authenticated: boolean;
   username?: string;
+  totpEnabled?: boolean;
+  remainingRecoveryCodes?: number;
+}
+
+interface RecoveryResult {
+  recoveryCodes: string[];
+  remainingRecoveryCodes: number;
 }
 
 export function getBasePath() {
@@ -42,7 +49,7 @@ async function request(url: string, init?: RequestInit) {
     headers: { 'Content-Type': 'application/json', ...(init?.headers || {}) },
     ...init,
   });
-  if (res.status === 401 && url !== '/api/auth/login') requireLogin();
+  if (res.status === 401 && url !== '/api/auth/login' && url !== '/api/auth/totp/verify') requireLogin();
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
     throw new Error((data as { error?: string }).error || `HTTP ${res.status}`);
@@ -70,8 +77,20 @@ export function eventStream(path: string) {
 
 export const api = {
   authStatus: () => req<AuthStatus>('/api/auth/status'),
-  login: (username: string, password: string) =>
-    req<{ ok: boolean; username: string }>('/api/auth/login', { method: 'POST', body: JSON.stringify({ username, password }) }),
+  login: (username: string, password: string, rememberDevice: boolean) =>
+    req<{ requiresTotp?: boolean; challengeToken?: string }>('/api/auth/login', {
+      method: 'POST', body: JSON.stringify({ username, password, rememberDevice }),
+    }),
+  verifyTotp: (challengeToken: string, code: string, isRecovery: boolean) =>
+    req<{ usedRecoveryCode: boolean; remainingRecoveryCodes: number }>('/api/auth/totp/verify', {
+      method: 'POST', body: JSON.stringify({ challengeToken, code, isRecovery }),
+    }),
+  setupTotp: () => req<{ secret: string; otpauthUrl: string }>('/api/auth/totp/setup', { method: 'POST' }),
+  enableTotp: (code: string) => req<RecoveryResult>('/api/auth/totp/enable', { method: 'POST', body: JSON.stringify({ code }) }),
+  disableTotp: (password: string, code: string) =>
+    req<{ ok: boolean }>('/api/auth/totp/disable', { method: 'POST', body: JSON.stringify({ password, code }) }),
+  regenerateCodes: (password: string, code: string) =>
+    req<RecoveryResult>('/api/auth/totp/recovery-codes', { method: 'POST', body: JSON.stringify({ password, code }) }),
   logout: () => req<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
   downloadLogs: () => request('/api/logs/download'),
   health: () => req<{ ok: boolean; library: LibraryInfo }>('/api/health'),

@@ -139,7 +139,7 @@ function makePendingSamples(count: number): LiveSampleState[] {
   }));
 }
 
-export function App({ onLogout }: { onLogout?: () => Promise<void> }) {
+export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lowCodes: boolean }) {
   const [initialRoute] = useState(() => parsePathname(window.location.pathname));
   const [view, setView] = useState<ViewName>(initialRoute.view);
   const [prevView, setPrevView] = useState<ViewName>(initialRoute.view === 'report' ? 'history' : initialRoute.view);
@@ -239,6 +239,10 @@ export function App({ onLogout }: { onLogout?: () => Promise<void> }) {
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 3200);
   }, []);
+
+  useEffect(() => {
+    if (lowCodes) notify('恢复码即将用完，请到偏好设置重新生成。', 'warn');
+  }, [lowCodes, notify]);
 
   const applyVisualPrefs = useCallback(
     (t: ThemeMode, tex: TextureMode, den: DensityMode, sc: ScaleMode) => {
@@ -1050,6 +1054,7 @@ export function App({ onLogout }: { onLogout?: () => Promise<void> }) {
               />
             ) : view === 'settings' ? (
               <SettingsView
+                authEnabled={!!onLogout}
                 theme={theme}
                 texture={texture}
                 density={density}

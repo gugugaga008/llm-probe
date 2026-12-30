@@ -130,7 +130,11 @@ http://127.0.0.1:8080
 
 仅当用户名和密码均非空时才启用登录。公网部署请使用受限权限的环境文件，同时设置两项，保持后端监听回环地址。HTTPS 反代可用 `location /modellens/` 配合 `proxy_pass http://127.0.0.1:8080/;`，覆盖 `Host`、`X-Real-IP` 和 `X-Forwarded-Proto`，关闭 `proxy_buffering` 以支持 SSE。未登录时 `/api/health` 仅返回 `{"ok":true}`。
 
-会话有效期为 7 天。未指定 `MODELLENS_AUTH_SECRET` 时会自动生成 `ModelLens-Data/.auth_secret`，重启后继续使用。修改账号、密码或签名密钥并重启会使原会话失效。登录保护不加密 SQLite 数据库，请限制数据目录的访问权限。
+会话默认有效 7 天，勾选「记住此设备」后为 30 天。未指定 `MODELLENS_AUTH_SECRET` 时会自动生成 `ModelLens-Data/.auth_secret`。修改账号、密码或签名密钥并重启会使原会话失效。登录保护不加密 SQLite 数据库，请限制数据目录的访问权限。
+
+**可选双因素认证（TOTP）**：启用密码登录后，在「偏好设置 → 双因素认证」中用手机验证器扫码（本地生成），输入 6 位动态码确认。请离线保存仅显示一次的 8 个恢复码，每个只能用一次。重新生成恢复码需要当前密码和新动态码；关闭时可用恢复码代替动态码。开启或关闭后，其他设备需重新登录。
+
+**SSH 应急重置**：停服，删除 `ModelLens-Data/.totp.json` 后启动；或使用 `-totp-reset` / `MODELLENS_TOTP_RESET=1` 启动一次，随即移除该选项，再登录绑定。重置保留密码登录。TOTP 密钥使用签名密钥加密，切换 `MODELLENS_AUTH_SECRET` 或替换 `.auth_secret` 前请先关闭 TOTP。
 
 示例：
 

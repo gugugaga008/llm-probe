@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { api } from '../api/client';
 import { RefreshButton } from '../components/RefreshButton';
+import { TotpSettings } from '../components/TotpSettings';
 import type { DBStats, DensityMode, LibraryInfo, ProxyConfig, ScaleMode, TextureMode, ThemeMode } from '../types';
 
 interface SettingsViewProps {
+  authEnabled: boolean;
   theme: ThemeMode;
   texture: TextureMode;
   density: DensityMode;
@@ -44,6 +46,7 @@ function validateDirLocal(val: string): { ok: boolean; resolved: string; msg: st
 }
 
 export function SettingsView({
+  authEnabled,
   theme,
   texture,
   density,
@@ -171,6 +174,7 @@ export function SettingsView({
 
   return (
     <div className="view-fade">
+      {authEnabled && <TotpSettings notify={notify} />}
       <div className="sec-bar" style={{ paddingBottom: 14, borderBottom: '1px solid var(--line)', marginBottom: 26 }}>
         <div style={{ fontSize: '1.05rem', fontWeight: 700 }}>外观与本地存储</div>
       </div>

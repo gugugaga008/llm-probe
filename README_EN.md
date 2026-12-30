@@ -130,7 +130,11 @@ http://127.0.0.1:8080
 
 Login requires **both** credentials to be nonempty. For public deployments set both in a restricted environment file and keep the listener on loopback. An HTTPS reverse proxy can use `location /modellens/` with `proxy_pass http://127.0.0.1:8080/;`. Overwrite `Host`, `X-Real-IP`, and `X-Forwarded-Proto` and disable `proxy_buffering` for SSE. Public `/api/health` returns only `{"ok":true}` when login is enabled.
 
-Sessions last seven days. Unless you supply `MODELLENS_AUTH_SECRET`, the signing secret persists in `ModelLens-Data/.auth_secret`. Changing credentials or the secret and restarting invalidates old sessions. Login does not encrypt SQLite; restrict access to the data directory.
+Sessions last seven days, or 30 days with “Remember this device”. Unless you supply `MODELLENS_AUTH_SECRET`, the signing secret persists in `ModelLens-Data/.auth_secret`. Changing credentials or the secret and restarting invalidates old sessions. Login does not encrypt SQLite; restrict access to the data directory.
+
+**Optional two-factor authentication (TOTP):** With password login enabled, open Settings → Two-factor authentication, scan the locally generated QR code with an authenticator, and enter its six-digit code. Save the eight single-use recovery codes offline; they appear only once. Regeneration requires your password and a fresh authenticator code. Disabling also accepts a recovery code in place of the authenticator code. Enabling or disabling signs out other devices.
+
+**Emergency reset over SSH:** Stop the service, delete `ModelLens-Data/.totp.json`, then restart. Alternatively, start once with `-totp-reset` or `MODELLENS_TOTP_RESET=1`, remove the option immediately, then sign in and enroll again. Password login stays enabled. The signing secret protects the stored TOTP key; disable TOTP before changing `MODELLENS_AUTH_SECRET` or replacing `.auth_secret`.
 
 Example:
 

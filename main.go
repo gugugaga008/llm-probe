@@ -29,12 +29,18 @@ func main() {
 	dataDir := flag.String("data-dir", "", "Root data directory (auto-isolated under ModelLens-Data/)")
 	basePath := flag.String("base-path", os.Getenv("MODELLENS_BASE_PATH"), "Public URL prefix (e.g. /modellens)")
 	authUser := flag.String("auth-user", os.Getenv("MODELLENS_AUTH_USER"), "Login username")
+	totpReset := flag.Bool("totp-reset", false, "Clear two-factor authentication on startup")
 	authPass := os.Getenv("MODELLENS_AUTH_PASS")
 	flag.Func("auth-pass", "Login password (prefer MODELLENS_AUTH_PASS)", func(value string) error {
 		authPass = value
 		return nil
 	})
 	flag.Parse()
+	if *totpReset {
+		if err := os.Setenv("MODELLENS_TOTP_RESET", "1"); err != nil {
+			log.Fatal(err)
+		}
+	}
 
 	root := *dataDir
 	if root == "" {
