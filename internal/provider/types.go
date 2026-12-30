@@ -1,6 +1,9 @@
 package provider
 
-import "time"
+import (
+	"encoding/base64"
+	"time"
+)
 
 const (
 	ProtoOpenAI    = "openai"
@@ -41,6 +44,7 @@ type ChatRequest struct {
 	Stream       bool     `json:"stream"`
 	Stop         []string `json:"stop,omitempty"`
 	CacheControl bool     `json:"cacheControl,omitempty"`
+	AudioWAV     []byte   `json:"-"`
 	turn         *TurnOptions
 }
 
@@ -62,6 +66,7 @@ type ToolResult struct {
 }
 
 type TurnOptions struct {
+	AudioWAV   []byte
 	History    []Exchange
 	JSONSchema map[string]any
 	Tool       *Tool
@@ -73,13 +78,20 @@ type Exchange struct {
 	Reply  string `json:"reply"`
 }
 
-func (req ChatRequest) messages(messages []map[string]any) []map[string]any {
+func (req ChatRequest) messages(messages []map[string]any, textType string) []map[string]any {
 	if req.turn != nil {
 		for _, exchange := range req.turn.History {
 			messages = append(messages, map[string]any{"role": "user", "content": exchange.Prompt}, map[string]any{"role": "assistant", "content": exchange.Reply})
 		}
 	}
-	return append(messages, map[string]any{"role": "user", "content": req.Prompt})
+	var content any = req.Prompt
+	if len(req.AudioWAV) > 0 {
+		content = []map[string]any{
+			{"type": textType, "text": req.Prompt},
+			{"type": "input_audio", "input_audio": map[string]string{"format": "wav", "data": base64.StdEncoding.EncodeToString(req.AudioWAV)}},
+		}
+	}
+	return append(messages, map[string]any{"role": "user", "content": content})
 }
 
 // Usage captures normalized token counts returned by any of the 3 protocols.

@@ -417,6 +417,17 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 
 .chk { display: inline-flex; align-items: center; gap: 5px; font-size: 0.77rem; color: var(--ink-2); cursor: pointer; }
 .chk input { accent-color: var(--ink); cursor: pointer; }
+.param-group > .prompt-options { display: inline-flex; align-items: center; flex-wrap: nowrap; width: auto; }
+.prompt-options .micro-k { white-space: nowrap; }
+.advanced-inline-strip {
+  order: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 9px 16px;
+  border-top: 1px solid var(--line); padding-top: 12px;
+}
+.advanced-inline-strip .seg { flex-wrap: wrap; }
+.astra-badge {
+  display: inline-block; white-space: nowrap; padding: 1px 6px; border-radius: 5px;
+  font-size: .68rem; font-weight: 600; background: var(--bg-subtle); color: var(--blue); border: 1px solid var(--line);
+}
 
 /* Home Leaderboard */
 .home-board { margin-top: 34px; }
@@ -592,6 +603,29 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .health-summary { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink-3); }
 .health-detail { padding: 2px 20px 12px; color: var(--ink-2); font-size: 0.82rem; overflow-wrap: anywhere; }
 .health-detail > div { white-space: pre-wrap; }
+.health-detail details { margin-top: 10px; }
+.health-detail summary { cursor: pointer; color: var(--ink-3); }
+.probe-player { display: block; width: min(100%, 380px); height: 38px; margin: 12px 0; }
+.cutoff-table { width: 100%; min-width: 610px; border-collapse: collapse; white-space: normal; text-align: left; }
+.cutoff-table caption { padding: 14px 0 8px; font-weight: 600; text-align: left; color: var(--ink); }
+.cutoff-table :is(td, th) { padding: 9px; border-bottom: 1px solid var(--line); }
+.cutoff-table thead { color: var(--ink-3); background: var(--bg-subtle); }
+.cutoff-table th, .cutoff-table td:last-child { white-space: nowrap; }
+.cutoff-table td:nth-child(2) { width: 38%; }
+.cutoff-table td:nth-child(4) { width: 20%; }
+@media (max-width: 760px) {
+  .cutoff-table, .cutoff-table caption, .cutoff-table tbody { display: block; min-width: 0; }
+  .cutoff-table thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .cutoff-table tbody tr {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 5px 12px;
+    padding: 12px 0; border-top: 1px solid var(--line);
+  }
+  .cutoff-table tbody :is(th, td) { padding: 0; border: 0; width: auto; }
+  .cutoff-table tbody td:not(:last-child) { grid-column: 1 / -1; width: auto; }
+  .cutoff-table td:last-child { grid-area: 1 / 2; }
+  .cutoff-table td:nth-child(3)::before { content: '预期　'; color: var(--ink-3); }
+  .cutoff-table td:nth-child(4)::before { content: '回复　'; color: var(--ink-3); }
+}
 .health-measures { margin: 12px 0 0; font-variant-numeric: tabular-nums; }
 .health-measures > div { display: grid; grid-template-columns: 12rem minmax(0, 1fr); gap: 4px 12px; padding: 9px 0; border-top: 1px solid var(--line); }
 .health-measures dt, .health-measures small { color: var(--ink-3); }

@@ -1,6 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { OTHER_MODEL, matchTargetModel, resolveTarget, targetCards, targetOptions } from '../src/utils/targetModel.ts';
+import { ASTRA, OTHER_MODEL, matchTargetModel, resolveTarget, targetCards, targetOptions, targetTests } from '../src/utils/targetModel.ts';
+
+test('Astra defaults only on entry; other targets strip stale selections', () => {
+  const all = ['ifbench', 'knowledge_cutoff', 'native_audio'];
+  assert.deepEqual(targetTests(['ifbench'], ASTRA, true), all);
+  assert.deepEqual(targetTests(['native_audio'], ASTRA, false), ['native_audio']);
+  assert.deepEqual(targetTests(all, ASTRA, true), all);
+  for (const id of [OTHER_MODEL, '', 'gpt-6.2-astra', 'claude-opus-5-6', 'gemini-helium', 'deepseek']) {
+    assert.deepEqual(targetTests(all, id, false), ['ifbench']);
+  }
+});
 
 const ref = (id, displayName = id) => ({ id, displayName, family: '', familyName: '' });
 const bank = [

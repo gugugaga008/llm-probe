@@ -40,6 +40,9 @@ func (client *Client) WithCallScope(maxConcurrent int, onUsage func(Usage)) *Cli
 
 func (client *Client) ChatTurn(ctx context.Context, cfg ChannelConfig, req ChatRequest, options TurnOptions) (CallResult, error) {
 	req.Stream = false
+	if options.AudioWAV != nil {
+		req.AudioWAV = options.AudioWAV
+	}
 	req.turn = &options
 	return client.StreamChat(ctx, cfg, req, nil)
 }
@@ -93,6 +96,9 @@ func (c *Client) StreamChat(ctx context.Context, cfg ChannelConfig, req ChatRequ
 	case ProtoResponses:
 		res, err = c.callResponses(ctx, cfg, req, onEvent)
 	case ProtoAnthropic:
+		if len(req.AudioWAV) > 0 {
+			return CallResult{}, errors.New("当前 Anthropic Messages 协议不支持原生 WAV 输入")
+		}
 		res, err = c.callAnthropic(ctx, cfg, req, onEvent)
 	default:
 		res, err = c.callOpenAI(ctx, cfg, req, onEvent)

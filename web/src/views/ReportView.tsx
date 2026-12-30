@@ -9,6 +9,7 @@ import { AuditProgress } from '../components/AuditProgress';
 import { PrincipleShortcut } from '../components/PrincipleShortcut';
 import { chapters, isPrincipleTopic } from '../components/principles/types';
 import { principleTopicMap } from '../components/principles/registry';
+import { ASTRA, astraTests } from '../utils/targetModel';
 import { LightboxModal } from '../components/LightboxModal';
 
 interface ReportViewProps {
@@ -83,17 +84,36 @@ function HealthRow({ item }: { item: HealthCheckItem }) {
 }
 
 function AdvancedRow({ item }: { item: NonNullable<AuditRecord['advancedTests']>[number] }) {
-  const [open, setOpen] = useState(false);
+  const exclusive = astraTests.includes(item.key);
+  const [open, setOpen] = useState(exclusive);
   return <div className="health-item">
     <div className="principle-result-row">
       <button type="button" className="cand-row health-row" aria-expanded={open} onClick={() => setOpen(!open)}>
-        <strong>{item.name}</strong><span className="health-summary">{item.summary}</span>
-        <span className={`status-dual ${item.status}`}><span className="s-dot" />{item.scorePct >= 0 ? `${item.scorePct}%` : item.status}</span>
+        <strong>{item.name}{exclusive && <small className="astra-badge">6.3 Astra 专属</small>}</strong><span className="health-summary" title={item.summary}>{item.summary}</span>
+        <span className={`status-dual ${item.status}`}><span className="s-dot" />{item.scorePct >= 0 ? `${item.scorePct}%` : checkStatus[item.status]}</span>
         <span className="cand-idx">{open ? '⌃' : '⌄'}</span>
       </button>
       {isPrincipleTopic(item.key) && <PrincipleShortcut topic={item.key} />}
     </div>
-    {open && <div className="health-detail"><div>{item.detail}</div>{item.subChecks?.length ? <div className="advanced-subchecks">{item.subChecks.map((check) => <span key={check.label} className={`advanced-pill ${check.passed ? 'pass' : 'fail'}`}>{check.passed ? '✓' : '×'} {check.label}{check.detail ? ` · ${check.detail}` : ''}</span>)}</div> : null}{item.raw && <pre className="mono audit-output">{item.raw}</pre>}</div>}
+    {open && <div className="health-detail">
+      <div>{item.detail}</div>
+      {item.audioDataURI && <audio className="probe-player" controls preload="metadata" aria-label="回放本次提示音" src={item.audioDataURI} />}
+      {!!item.subChecks?.length && (item.key === 'knowledge_cutoff' ? (
+        <div className="timeline-table">
+          <table className="cutoff-table">
+            <caption>知识时效时间轴明细表</caption>
+            <thead><tr>{['日期', '问题', '预期', '实际回复', '状态'].map(title => <th key={title}>{title}</th>)}</tr></thead>
+            <tbody>{item.subChecks.map(check => <tr key={check.label}>
+              <th scope="row" className="mono">{check.label}</th><td>{check.question}</td><td>{check.expected}</td><td>{check.actual || '未回答'}</td>
+              <td><span className={`advanced-pill ${check.passed ? 'pass' : 'fail'}`}>{check.passed ? '通过' : '未通过'}</span></td>
+            </tr>)}</tbody>
+          </table>
+        </div>
+      ) : <div className="advanced-subchecks">{item.subChecks.map(check => (
+        <span key={check.label} className={`advanced-pill ${check.passed ? 'pass' : 'fail'}`}>{check.passed ? '✓' : '×'} {check.label}{check.detail ? ` · ${check.detail}` : ''}</span>
+      ))}</div>)}
+      {item.raw && <details><summary>原始回复</summary><pre className="mono audit-output">{item.raw}</pre></details>}
+    </div>}
   </div>;
 }
 
@@ -412,14 +432,14 @@ export function ReportView({
 
       {!!record.advancedTests?.length && (
         <section className="sec-block">
-          <div className="sec-bar"><div className="sec-title">03 · 高级专项</div><span className="mono">{record.contextLength || ''}</span></div>
+          <div className="sec-bar"><div className="sec-title">03 · 高级专项</div>{record.advancedTests.some(item => item.key === 'multi_needle') && <span className="mono">{record.contextLength}</span>}</div>
           <div className="cand-board">{record.advancedTests.map((item) => <AdvancedRow key={item.key} item={item} />)}</div>
         </section>
       )}
 
       <nav className="report-principles" aria-label="高级测试原理">
         <strong>高级测试原理</strong>
-        {(['tokenizer', ...chapters.高级压测] as const).map(id => (
+        {(['tokenizer', ...chapters.高级压测] as const).map(id => astraTests.includes(id) && record.expectedModel !== ASTRA ? null : (
           <span key={id}>{principleTopicMap[id].title} <PrincipleShortcut topic={id} /></span>
         ))}
       </nav>

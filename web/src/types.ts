@@ -3,7 +3,7 @@ export type Effort = 'default' | 'off' | 'low' | 'medium' | 'high' | 'xhigh';
 export type PelicanMode = '2d' | '3d' | 'both' | 'off';
 export type DrawPromptMode = 'random' | 'pelican';
 export type ViewName = 'home' | 'compare' | 'history' | 'channels' | 'settings' | 'report' | 'advanced' | 'schedules' | 'principles';
-export type AdvancedTestKey = 'tokenizer' | 'multi_needle' | 'ifbench' | 'multi_if';
+export type AdvancedTestKey = 'tokenizer' | 'multi_needle' | 'ifbench' | 'multi_if' | 'knowledge_cutoff' | 'native_audio';
 export const CONTEXT_LENGTHS = ['4k', '16k', '32k', '64k', '128k', '256k', '512k', '1m'] as const;
 export type ContextLenOption = typeof CONTEXT_LENGTHS[number];
 
@@ -11,6 +11,9 @@ export interface AdvancedSubCheck {
   label: string;
   passed: boolean;
   detail?: string;
+  question?: string;
+  expected?: string;
+  actual?: string;
 }
 
 export interface AdvancedTestItem {
@@ -23,6 +26,7 @@ export interface AdvancedTestItem {
   detail: string;
   raw: string;
   subChecks?: AdvancedSubCheck[];
+  audioDataURI?: string;
   latencyMs: number;
   inputTokens: number;
   outputTokens: number;
@@ -206,6 +210,7 @@ export interface AuditRecord {
 }
 
 export interface AuditEventPayloads {
+  adv_item_start: { key: AdvancedTestKey; name: string };
   stage: { stage: AuditStage; message?: string };
   health_item: HealthCheckItem;
   pelican_progress: PelicanProgress;

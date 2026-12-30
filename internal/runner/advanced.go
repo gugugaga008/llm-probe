@@ -25,7 +25,7 @@ func (rn *Runner) StartAdvanced(req AdvancedRequest) (string, error) {
 		return "", fmt.Errorf("请选择模型和检测项")
 	}
 	for index, key := range req.Tests {
-		if probe.AdvancedName(key) == "" || slices.Contains(req.Tests[:index], key) {
+		if !probe.AdvancedAllowed(key, "") || slices.Contains(req.Tests[:index], key) {
 			return "", fmt.Errorf("检测项无效或重复：%s", key)
 		}
 	}

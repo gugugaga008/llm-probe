@@ -1,9 +1,17 @@
-import type { RefModel } from '../types';
+import type { AdvancedTestKey, RefModel } from '../types';
 
 export const OTHER_MODEL = '__other__';
+export const ASTRA = 'gpt-6.3-astra';
+export const astraTests: AdvancedTestKey[] = ['knowledge_cutoff', 'native_audio'];
+
+export function targetTests(tests: AdvancedTestKey[], target: string, changed: boolean) {
+  if (target === ASTRA && !changed) return tests;
+  const general = tests.filter(key => !astraTests.includes(key));
+  return target === ASTRA ? [...general, ...astraTests] : general;
+}
 
 const flagships = [
-  { id: 'gpt-6.3-astra', name: 'GPT 6.3 Astra', latest: true },
+  { id: ASTRA, name: 'GPT 6.3 Astra', latest: true },
   { id: 'gpt-6.2-astra', name: 'GPT 6.2 Astra' },
   { id: 'gpt-6.2-sol', name: 'GPT 6.2 Sol' },
   { id: 'claude-opus-5-6', name: 'Opus 5.6', latest: true },

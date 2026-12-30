@@ -12,7 +12,7 @@ func (client *Client) callAnthropic(ctx context.Context, cfg ChannelConfig, req 
 		maxTokens = 2048
 	}
 	payload := map[string]any{"model": req.Model, "stream": req.Stream, "max_tokens": maxTokens}
-	messages := req.messages(nil)
+	messages := req.messages(nil, "text")
 	if strings.TrimSpace(req.System) != "" {
 		payload["system"] = req.System
 		if req.CacheControl {

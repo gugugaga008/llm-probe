@@ -8,9 +8,12 @@ import (
 )
 
 type AdvancedSubCheck struct {
-	Label  string `json:"label"`
-	Passed bool   `json:"passed"`
-	Detail string `json:"detail,omitempty"`
+	Label    string `json:"label"`
+	Passed   bool   `json:"passed"`
+	Detail   string `json:"detail,omitempty"`
+	Question string `json:"question,omitempty"`
+	Expected string `json:"expected,omitempty"`
+	Actual   string `json:"actual,omitempty"`
 }
 
 type AdvancedTestItem struct {
@@ -23,6 +26,7 @@ type AdvancedTestItem struct {
 	Detail          string             `json:"detail"`
 	Raw             string             `json:"raw"`
 	SubChecks       []AdvancedSubCheck `json:"subChecks,omitempty"`
+	AudioDataURI    string             `json:"audioDataURI,omitempty"`
 	LatencyMs       int64              `json:"latencyMs"`
 	InputTokens     int                `json:"inputTokens"`
 	OutputTokens    int                `json:"outputTokens"`

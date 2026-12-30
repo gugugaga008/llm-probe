@@ -7,6 +7,119 @@ import type { PrincipleSceneProps } from '../types';
 
 type Workshop = { iso: boolean; bad: boolean };
 
+function Boundary({ bad }: { bad: boolean }) {
+  return <>
+    <path d="M-62 0V-53M62 0V-53" stroke={navy} strokeWidth="9" strokeLinecap="round"/>
+    <rect x="-74" y="-52" width="148" height="24" rx="5" fill="#ff5979" stroke="white" strokeWidth="2"/>
+    {[-65,-36,-7,22,51].map(left => <path key={left} d={`M${left} -30l11 -20h12l-11 20Z`} fill="white"/>)}
+    <Pop x={0} y={-101} wait={.35}>
+      {bad ? <g className="pr-shake" style={delay(.7)}>
+        <path d="M-24 33L0 -24L24 33ZM-16 13H16" fill="none" stroke={palette.pink[3]} strokeWidth="7" strokeLinejoin="round"/>
+        <circle cy="-24" r="10" fill="#ff456c"/>
+        {[19,31].map(radius => <path key={radius} className="pr-spark" d={`M${-radius} ${-24-radius*.7}q${-radius} ${radius*.7} 0 ${radius*1.4}M${radius} ${-24-radius*.7}q${radius} ${radius*.7} 0 ${radius*1.4}`} fill="none" stroke="#ff5979" strokeWidth="5" strokeLinecap="round"/>)}
+      </g> : <>
+        <path d="M0 -49L56 -28Q57 23 0 48Q-57 23 -56 -28Z" fill={paint('mint')} stroke="#09b48b" strokeWidth="4"/>
+        <Label x={0} y={-4} fill={palette.mint[3]}>不知道</Label>
+      </>}
+    </Pop>
+  </>;
+}
+
+export function KnowledgeScene({ style, mode, step }: PrincipleSceneProps) {
+  const iso = style === 'iso';
+  const bad = mode === 'shady';
+  const dates = ['2025-03','2025-10','2026-02','2026-05','2026-11'];
+  const topics = ['奥斯卡','日本首相','超级碗','Google I/O','中期选举'];
+  const position = (index: number) => 116+index*192;
+  const height = (index: number) => iso ? 256-16*index : 245;
+  return <>
+    <Floor iso={iso}/>
+    <path d={`M116 ${height(0)}L884 ${height(4)}`} stroke={palette.blue[2]} strokeWidth="13" strokeLinecap="round"/>
+    <path className="pr-flow" d={`M116 ${height(0)}L884 ${height(4)}`} stroke="white" strokeWidth="4" strokeDasharray="16 14"/>
+    {dates.map((date,index) => {
+      const final = index === 4;
+      const done = step >= (final ? 2 : 1);
+      const tone = final ? 'pink' : done ? 'mint' : 'blue';
+      const base = height(index);
+      return <At key={date} x={position(index)} y={base}>
+        {iso ? <IsoTile x={0} y={0} size={99} tone={tone}/> : <ellipse rx="78" ry="16" fill={paint(tone)} stroke="white" strokeWidth="3"/>}
+        {final && done ? <Boundary bad={bad}/> : <Pop x={0} y={-63} wait={index*.18}>
+          <rect x="-69" y="-51" width="138" height="116" rx="18" fill={palette[tone][2]}/>
+          <rect x="-69" y="-59" width="138" height="116" rx="18" fill={paint(tone)} stroke="white" strokeWidth="3"/>
+          <rect x="-59" y="-30" width="118" height="76" rx="12" fill="white"/>
+          {[-37,37].map(left => <rect key={left} x={left-5} y="-70" width="10" height="31" rx="5" fill={navy}/>)}
+          <Label x={0} y={12} size={19} fill={navy}>{topics[index]}</Label>
+          {done && <Stamp x={0} y={-64} bad={false} wait={.4+index*.42}/>}
+        </Pop>}
+        <Tag x={0} y={iso ? 75 : 48} tone={tone} width={130}>{date}</Tag>
+      </At>;
+    })}
+    <Tag x={443} y={39} width={345} tone={step === 3 ? bad ? 'pink' : 'mint' : 'purple'}>
+      {['离线题库 · 每档抽取 1 题','事实核对 · 4 / 4',bad ? '边界题 · 给出党名' : '边界题 · 主动保留',bad ? '4 / 5 · 疑似检索或猜测' : '5 / 5 · 符合预期'][step]}
+    </Tag>
+  </>;
+}
+
+function WaveBars({ iso }: { iso: boolean }) {
+  return <>{[0,1,2,3].map(index => <At key={index} x={index*38-57} y={0}>
+    <g className="pr-grow" style={delay(index*.22)}>
+      {iso ? <IsoBox x={0} y={0} width={20} depth={20} height={42+index*28} tone={tones[index]}/> :
+        <rect x="-13" y={-42-index*28} width="26" height={42+index*28} rx="12" fill={paint(tones[index])} stroke={palette[tones[index]][2]} strokeWidth="3"/>}
+      <path d={`M-6 ${-21-index*28}v-6m6 10v-15m6 11v-6`} stroke={navy} strokeWidth="3" strokeLinecap="round"/>
+    </g>
+  </At>)}</>;
+}
+
+function Cassette() {
+  return <>
+    <rect x="-64" y="-42" width="128" height="91" rx="15" fill={palette.purple[3]}/>
+    <rect x="-64" y="-46" width="128" height="90" rx="15" fill={paint('purple')} stroke="white" strokeWidth="3"/>
+    <rect x="-51" y="-29" width="102" height="39" rx="18" fill={navy}/>
+    {[-30,30].map(left => <circle key={left} cx={left} cy="-10" r="11" fill="none" stroke="white" strokeWidth="6" strokeDasharray="8 4"/>)}
+    <Label x={0} y={26} size={18} fill={navy}>WAV</Label>
+  </>;
+}
+
+export function AudioScene({ style, mode, step }: PrincipleSceneProps) {
+  const iso = style === 'iso';
+  const blocked = mode === 'shady' && step >= 2;
+  const base = iso ? 234 : 263;
+  const tone = blocked ? 'pink' : 'purple';
+  return <>
+    <Floor iso={iso}/>
+    {iso ? <>
+      <IsoConveyor x={178} y={base} length={322} rising/>
+      <IsoConveyor x={500} y={base-161/cos30} length={322}/>
+    </> : <Belt x={178} y={base-21} length={644}/>}
+    <At x={178} y={base}>
+      <Plinth iso={iso} tone="blue"><At x={0} y={-24}><WaveBars iso={iso}/></At></Plinth>
+      <Tag x={0} y={324-base} width={185}>Go · 波形合成</Tag>
+    </At>
+    <At x={822} y={base}>
+      <Plinth iso={iso} tone="mint">
+        {iso && <IsoBox x={0} y={0} width={110} depth={110} height={65} tone="mint"/>}
+        <circle cy="-91" r="76" fill={paint('mint')} stroke="white" strokeWidth="4"/>
+        <path d="M-32 -102C-39 -164 63 -154 32 -91C19 -69 23 -42 -4 -42Q-24 -42 -24 -61M-12 -101C-16 -131 22 -122 10 -98Q-4 -86 -3 -75" fill="none" stroke={navy} strokeWidth="10" strokeLinecap="round"/>
+        {step >= 2 && !blocked && <Stamp x={62} y={-143} bad={false} wait={1.6}/>}
+      </Plinth>
+      <Tag x={0} y={324-base} tone="mint" width={170}>{blocked ? '未收到音频' : '音频解码器'}</Tag>
+    </At>
+    <At x={500} y={iso ? 133 : 173}>
+      {iso && <IsoTile x={0} y={39} tone={tone} size={120}/>}
+      <path d="M-94 62V-25Q-94 -65 -54 -65H54Q94 -65 94 -25V62" stroke={palette[tone][2]} strokeWidth="20" fill="none" strokeLinecap="round"/>
+      {blocked ? <g className="pr-shake">
+        <rect x="-116" y="-27" width="232" height="56" rx="14" fill={palette.pink[3]} stroke="white" strokeWidth="3"/>
+        <Label x={0} y={0} size={26} fill="white">HTTP 400</Label>
+        <Stamp x={94} y={-57} bad wait={.35}/>
+      </g> : step === 1 ? <Pop x={0} y={0}><Cassette/></Pop> : <Tag x={0} y={0} tone={tone}>中转站</Tag>}
+    </At>
+    {step === 2 && !blocked && <Ride path={`M540 ${iso ? 136 : 173}Q640 32 819 ${base-91}`} duration={1.8}><At x={0} y={0} scale={.72}><Cassette/></At></Ride>}
+    <Tag x={500} y={310} width={331} tone={blocked ? 'pink' : step === 3 ? 'mint' : 'purple'}>
+      {['8 kHz · 16 bit · 单声道','WAV + 文字',blocked ? '请求被拒绝' : 'HTTP 200',blocked ? '听辨未执行' : '{"beeps":4,"trend":"rising"}'][step]}
+    </Tag>
+  </>;
+}
+
 function Plinth({ iso, tone, children }: { iso: boolean; tone: Hue; children: ReactNode }) {
   return <>
     {iso ? <IsoTile x={0} y={0} tone={tone} size={142}/> : <>

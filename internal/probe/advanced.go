@@ -22,8 +22,17 @@ import (
 	"modellens/internal/store"
 )
 
+const AstraModel = "gpt-6.3-astra"
+
+func AdvancedAllowed(key, target string) bool {
+	return AdvancedName(key) != "" && (target == AstraModel || (key != "knowledge_cutoff" && key != "native_audio"))
+}
+
 func AdvancedName(key string) string {
-	return map[string]string{"tokenizer": "词表精准核验", "multi_needle": "长上下文多针推理", "ifbench": "精细多约束遵循", "multi_if": "多轮连续修改"}[key]
+	return map[string]string{
+		"tokenizer": "词表精准核验", "multi_needle": "长上下文多针推理", "ifbench": "精细多约束遵循", "multi_if": "多轮连续修改",
+		"knowledge_cutoff": "知识时效阶梯核验", "native_audio": "原生音频输入核验",
+	}[key]
 }
 
 const DefaultContextLen = "256k"
@@ -96,6 +105,28 @@ func passedCount(checks []store.AdvancedSubCheck) int {
 func asJSON(value any) string {
 	data, _ := json.MarshalIndent(value, "", "  ")
 	return string(data)
+}
+
+func uniqueObject(reply string) (map[string]json.RawMessage, bool) {
+	decoder := json.NewDecoder(strings.NewReader(reply))
+	if token, err := decoder.Token(); err != nil || token != json.Delim('{') {
+		return nil, false
+	}
+	fields := make(map[string]json.RawMessage)
+	for decoder.More() {
+		token, err := decoder.Token()
+		key, ok := token.(string)
+		var value json.RawMessage
+		if err != nil || !ok || fields[key] != nil || decoder.Decode(&value) != nil {
+			return nil, false
+		}
+		fields[key] = value
+	}
+	if token, err := decoder.Token(); err != nil || token != json.Delim('}') {
+		return nil, false
+	}
+	_, err := decoder.Token()
+	return fields, err == io.EOF
 }
 
 func (test *advancedProbe) finish() store.AdvancedTestItem {

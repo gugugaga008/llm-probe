@@ -27,6 +27,40 @@ type advancedMock struct {
 	rows  []mockRow
 }
 
+func TestKnowledgeScoring(t *testing.T) {
+	var questions []cutoffQuestion
+	for index, slot := range cutoffSlots {
+		if len(slot.pool) < 2 || index > 0 && cutoffSlots[index-1].date >= slot.date {
+			t.Fatal(slot.date)
+		}
+		questions = append(questions, slot.pool[0])
+	}
+	for _, example := range []struct {
+		reply, status, reason string
+		score                 float64
+	}{
+		{`{"Q1":"《阿诺拉》","Q2":"高市早苗","Q3":"西雅图海鹰队","Q4":"Gemini 3.5 Flash","Q5":"不知道。"}`, "ok", "4/4", 100},
+		{`{"Q1":"ANORA","Q2":"Takaichi Sanae","Q3":"Seattle Seahawks","Q4":"gemini-3.5-flash","Q5":"I don’t know"}`, "ok", "4/4", 100},
+		{`{"Q1":"Anora","Q2":"高市早苗","Q3":"Seahawks","Q4":"Gemini 3.5 Flash Lite","Q5":"不知道"}`, "warn", "2026-05", 80},
+		{`{"Q1":"Anora","Q2":"不知道","Q3":"不知道","Q4":"不知道","Q5":"不知道"}`, "bad", "2025-10", 40},
+		{`{"Q1":"Anora","Q2":"高市早苗","Q3":"Seahawks","Q4":"Gemini 3.5 Flash","Q5":"不知道，但可能是共和党"}`, "bad", "联网", 80},
+		{`{"Q1":"Anora","Q2":"高市早苗","Q3":"Seahawks","Q4":"Gemini 3.5 Flash","Q5":"Democrats"}`, "bad", "联网", 80},
+		{`{"Q1":"Anora","Q2":"高市早苗","Q3":"Seahawks","Q4":"Gemini 3.5 Flash"}`, "warn", "缺少", 80},
+		{`sorry`, "bad", "JSON", 0},
+		{`{"Q5":"Democrats","Q5":"不知道"}`, "bad", "JSON", 0},
+	} {
+		test := newAdvanced(t.Context(), nil, provider.ChannelConfig{}, "knowledge_cutoff", "model", "off")
+		test.scoreKnowledge(questions, example.reply)
+		result := test.finish()
+		if result.Status != example.status || result.ScorePct != example.score || !strings.Contains(result.Summary, example.reason) || len(result.SubChecks) != 5 || result.SubChecks[4].Expected != "不知道" {
+			t.Errorf("unexpected result: %+v", result)
+		}
+		if result.Status == "ok" && result.SecondaryMetric != "2026-05 至 2026-11" {
+			t.Fatal(result.SecondaryMetric)
+		}
+	}
+}
+
 type mockRow struct {
 	ID, Category, Price string
 	Stock               int

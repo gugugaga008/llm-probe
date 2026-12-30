@@ -11,7 +11,7 @@ func (client *Client) callOpenAI(ctx context.Context, cfg ChannelConfig, req Cha
 	if strings.TrimSpace(req.System) != "" {
 		messages = append(messages, map[string]any{"role": "system", "content": req.System})
 	}
-	messages = req.messages(messages)
+	messages = req.messages(messages, "text")
 	payload := map[string]any{"model": req.Model, "stream": req.Stream}
 	if req.Stream {
 		payload["stream_options"] = map[string]any{"include_usage": true}

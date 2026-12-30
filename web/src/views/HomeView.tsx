@@ -3,7 +3,7 @@ import type { AdvancedTestKey, AuditOptions, AuditRecord, AuditStage, Channel, C
 import { formatTps, verdictLabel } from '../utils/audit';
 import { AuditProgress } from '../components/AuditProgress';
 import { TargetModelPicker } from '../components/TargetModelPicker';
-import { OTHER_MODEL } from '../utils/targetModel';
+import { ASTRA, astraTests, OTHER_MODEL } from '../utils/targetModel';
 import { PrincipleShortcut } from '../components/PrincipleShortcut';
 import { PROTO_INFO } from '../types';
 import {
@@ -478,7 +478,7 @@ export function HomeView({
               </div>
 
               {opts.pelicanMode !== 'off' && (
-                <div style={{ display: 'inline-flex', alignItems: 'center' }}>
+                <div className="prompt-options">
                   <span className="micro-k">命题</span>
                   <div className="seg">
                     {([
@@ -551,11 +551,13 @@ export function HomeView({
 
           <div className="advanced-inline-strip" aria-label="高级专项">
             {([
-              ['tokenizer', '词表精准核验', 'tokenizer'],
-              ['multi_needle', '长上下文多针推理', 'multi_needle'],
-              ['ifbench', '精细多约束遵循', 'ifbench'],
-              ['multi_if', '多轮连续修改', 'multi_if'],
-            ] as Array<[AdvancedTestKey, string, string]>).map(([key, label, topic]) => (
+              ['tokenizer', '词表精准核验'],
+              ['multi_needle', '长上下文多针推理'],
+              ['ifbench', '精细多约束遵循'],
+              ['multi_if', '多轮连续修改'],
+              ['knowledge_cutoff', '知识时效阶梯核验'],
+              ['native_audio', '原生音频输入核验'],
+            ] satisfies Array<[AdvancedTestKey, string]>).map(([key, label]) => astraTests.includes(key) && target.id !== ASTRA ? null : (
               <label className="chk" key={key}>
                 <input
                   type="checkbox"
@@ -563,7 +565,8 @@ export function HomeView({
                   disabled={isRunning}
                   onChange={(e) => onChangeOpts({ advancedTests: e.target.checked ? [...opts.advancedTests, key] : opts.advancedTests.filter((item) => item !== key) })}
                 />
-                {label} <PrincipleShortcut topic={topic as never} />
+                {label} {astraTests.includes(key) && <small className="astra-badge">6.3 Astra 专属</small>}
+                <PrincipleShortcut topic={key} />
               </label>
             ))}
             {opts.advancedTests.includes('multi_needle') && (

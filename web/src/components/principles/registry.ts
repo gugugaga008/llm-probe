@@ -1,7 +1,7 @@
 import { chapters, type PrincipleTopicDef, type PrincipleTopicId, type PrincipleVerdictCard } from './types';
 import { CacheScene, FingerprintScene, MultiNeedleScene, TokenizerScene } from './scenes/coreScenes';
 import { SpeedScene, ProtocolScene, ParamsScene, HierarchyScene, ToolsScene } from './scenes/healthScenes';
-import { IfbenchScene, MultiIfScene } from './scenes/advancedScenes';
+import { IfbenchScene, MultiIfScene, KnowledgeScene, AudioScene } from './scenes/advancedScenes';
 
 type Script = [title: string, normal: string, shady?: string, alternateTitle?: string];
 
@@ -24,6 +24,22 @@ function card(status: PrincipleVerdictCard['status'], metrics: PrincipleVerdictC
 }
 
 export const principleTopicMap: Record<PrincipleTopicId, PrincipleTopicDef> = {
+  knowledge_cutoff: topic('knowledge_cutoff', '知识时效阶梯核验', '6.3 Astra 专属', KnowledgeScene, [
+    ['分月抽题','每个月份随机抽一题，要求离线作答。'],
+    ['核对事实','前四题答对，最晚一题在 2026 年 5 月。'],
+    ['边界提问','问到 11 月的选举，模型回答“不知道”。','中转可能联网，边界题给出了具体党名。','越界作答'],
+    ['估计边界','本次知识边界估计在 5 月到 11 月之间。','可能联网或猜测，需换题复测。','标记异常'],
+  ], card('green', [['事实题','4 / 4'],['最晚答对','2026-05'],['边界题','不知道'],['通过','5 / 5']], '离线表现符合这组题的预期。','只能估计知识范围，不能确定训练截止日。','多抽几组题，比较连续答对的月份。'),
+  card('red', [['事实题','4 / 4'],['最晚答对','2026-05'],['边界题','具体党名'],['通过','4 / 5']], '模型没有在边界题上保留答案。','可能有外部检索，也可能是猜测。','关闭联网工具，换渠道复测。')),
+
+  native_audio: topic('native_audio', '原生音频输入核验', '6.3 Astra 专属', AudioScene, [
+    ['合成声音','用 Go 合成提示音，本次是四声上行。'],
+    ['封装发送','把声音封装成 WAV，和文字一起发出。'],
+    ['接口接收','中转转发成功，模型开始听辨。','中转拒收音频，返回 HTTP 400。','接入受阻'],
+    ['核对回复','模型返回四声、上行，两项都正确。','音频未送达，无法判断模型听辨能力。','停止听辨'],
+  ], card('green', [['接口','已接收'],['次数','4 次'],['趋势','上行'],['通过','3 / 3']], '模型答对了次数和音高走向。','一次答对不能排除猜中。','在报告里回放原音，换一段再试。'),
+  card('red', [['接口','HTTP 400'],['次数','未测'],['趋势','未测'],['听辨','未执行']], '本次请求在接入阶段失败。','不能据此断定模型不支持音频。','核对接口协议、音频格式和转发配置。')),
+
   fingerprint: topic('fingerprint', '模型指纹', 'Dubias · 分布比对', FingerprintScene, [
     ['三轮采样', '让模型连续三轮报随机数，看看哪些数字最常出现。'],
     ['统计偏好', '把每个数字出现的次数画成柱子，高低起伏就是这次的指纹。', '同样的问题，这次模型更常选 2 和 8，柱子的峰值换了位置。'],

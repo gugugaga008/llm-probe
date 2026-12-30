@@ -2,12 +2,67 @@ package provider
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 )
+
+func TestAudioPayloads(t *testing.T) {
+	for _, protocol := range []string{ProtoOpenAI, ProtoResponses, ProtoAnthropic} {
+		t.Run(protocol, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				if protocol == ProtoAnthropic {
+					t.Error("Anthropic must not send a text-only fallback")
+					return
+				}
+				var body map[string]json.RawMessage
+				if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
+					t.Error(err)
+				}
+				key, textType := "messages", "text"
+				if protocol == ProtoResponses {
+					key, textType = "input", "input_text"
+				}
+				var messages []struct {
+					Role    string
+					Content json.RawMessage
+				}
+				if err := json.Unmarshal(body[key], &messages); err != nil || len(messages) == 0 {
+					t.Error(string(body[key]))
+					return
+				}
+				if len(messages) == 3 && (string(messages[0].Content) != `"old"` || string(messages[1].Content) != `"reply"`) {
+					t.Error("history modified")
+				}
+				last := messages[len(messages)-1]
+				var content []struct {
+					Type, Text string
+					Audio      struct{ Data, Format string } `json:"input_audio"`
+				}
+				if last.Role != "user" || json.Unmarshal(last.Content, &content) != nil || len(content) != 2 || content[0].Type != textType || content[0].Text != "listen" || content[1].Type != "input_audio" || content[1].Audio.Format != "wav" || content[1].Audio.Data != "UklGRg==" {
+					t.Error(string(last.Content))
+				}
+				fmt.Fprint(writer, `{}`)
+			}))
+			defer server.Close()
+			client := NewClient()
+			cfg := ChannelConfig{Proto: protocol, BaseURL: server.URL}
+			req := ChatRequest{Model: "alias", Prompt: "listen"}
+			_, err := client.ChatTurn(t.Context(), cfg, req, TurnOptions{AudioWAV: []byte("RIFF"), History: []Exchange{{"old", "reply"}}})
+			if (protocol == ProtoAnthropic) != (err != nil) {
+				t.Fatalf("ChatTurn error: %v", err)
+			}
+			req.AudioWAV = []byte("RIFF")
+			_, err = client.StreamChat(t.Context(), cfg, req, nil)
+			if (protocol == ProtoAnthropic) != (err != nil) {
+				t.Fatalf("direct error: %v", err)
+			}
+		})
+	}
+}
 
 func TestResolveEndpoints(t *testing.T) {
 	cases := []struct {

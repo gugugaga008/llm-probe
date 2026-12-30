@@ -2,11 +2,13 @@ package runner
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -16,6 +18,106 @@ import (
 	"modellens/internal/provider"
 	"modellens/internal/store"
 )
+
+func TestAstraUnifiedAudit(t *testing.T) {
+	const gateway = "com-magpie/f-api-2/group/gpt-6.3-astra"
+	var calls atomic.Int32
+	var audio atomic.Value
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		calls.Add(1)
+		var body struct {
+			Model    string
+			Tools    json.RawMessage
+			Messages []struct{ Content json.RawMessage }
+		}
+		if json.NewDecoder(request.Body).Decode(&body) != nil || body.Model != gateway || len(body.Messages) != 1 || body.Tools != nil {
+			t.Error("unexpected request")
+			return
+		}
+		content := body.Messages[0].Content
+		var prompt string
+		if json.Unmarshal(content, &prompt) == nil {
+			if !strings.Contains(prompt, "严格离线") || !strings.Contains(prompt, "Q5 [2026-11]") || !strings.Contains(prompt, "Q4 [2026-05]") {
+				t.Error(prompt)
+			}
+		} else {
+			var parts []struct {
+				Audio struct{ Data string } `json:"input_audio"`
+			}
+			if json.Unmarshal(content, &parts) != nil || len(parts) != 2 || len(parts[1].Audio.Data) < 53000 {
+				t.Error("missing audio")
+				return
+			}
+			audio.Store(parts[1].Audio.Data)
+		}
+		fmt.Fprint(writer, `{"choices":[{"message":{"content":"{}"}}],"usage":{"prompt_tokens":10,"completion_tokens":3}}`)
+	}))
+	defer server.Close()
+	database, err := store.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	channel, err := database.CreateChannel(store.Channel{Name: "test", BaseURL: server.URL, Proto: provider.ProtoOpenAI})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runner := New(database, provider.NewClient(), nil, nil)
+	health := false
+	req := AuditRequest{ChannelID: channel.ID, Model: gateway, PelicanMode: "off", CheckHealth: &health}
+	keys := []string{"knowledge_cutoff", "native_audio"}
+	for _, key := range keys {
+		req.AdvancedTests = []string{key}
+		for _, target := range []string{"", "__other__", "gpt-6.2-astra", "gemini-helium", "claude-opus-5-6", "deepseek", gateway} {
+			req.ExpectedModel = target
+			if _, err := runner.Start(req); err == nil {
+				t.Fatalf("accepted %s for %q", key, target)
+			}
+		}
+		if _, err := runner.StartAdvanced(AdvancedRequest{ChannelID: channel.ID, Model: probe.AstraModel, Tests: req.AdvancedTests}); err == nil {
+			t.Fatal("legacy request lacks target")
+		}
+	}
+	req.ExpectedModel, req.AdvancedTests = probe.AstraModel, keys
+	runID, err := runner.Start(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream, events, done, found := runner.Subscribe(runID)
+	if !found {
+		t.Fatal("run disappeared")
+	}
+	deadline := time.After(5 * time.Second)
+	for !done {
+		select {
+		case event, open := <-stream:
+			if open {
+				events = append(events, event)
+			} else {
+				done = true
+			}
+		case <-deadline:
+			t.Fatal("audit timed out")
+		}
+	}
+	var emitted []string
+	for _, event := range events {
+		if event.Type == "adv_item_done" {
+			emitted = append(emitted, event.Payload.(store.AdvancedTestItem).Key)
+		}
+	}
+	if !slices.Equal(emitted, keys) || calls.Load() != 2 || events[len(events)-1].Type != "completed" {
+		t.Fatalf("calls=%d items=%v", calls.Load(), emitted)
+	}
+	records, err := database.ListRecords(1)
+	if err != nil || len(records) != 1 {
+		t.Fatalf("records=%d err=%v", len(records), err)
+	}
+	record := records[0]
+	if record.TotalInputTokens != 20 || record.TotalOutputTokens != 6 || record.ExpectedModel != probe.AstraModel || len(record.AdvancedTests) != 2 || len(record.AdvancedTests[0].SubChecks) != 5 || record.AdvancedTests[1].AudioDataURI != "data:audio/wav;base64,"+audio.Load().(string) {
+		t.Fatal("unified record lost usage, target, timeline or audio")
+	}
+}
 
 func TestTokenizerProgressBeforeCompletion(t *testing.T) {
 	database, err := store.Open(t.TempDir())
@@ -131,6 +233,10 @@ func TestSlowSubscriberGetsLifecycleAndBoundedProgress(t *testing.T) {
 		}
 		for index := range 200 {
 			run.emit("sample", index)
+		}
+		for range 6 {
+			run.emit("adv_item_start", nil)
+			run.emit("adv_item_done", nil)
 		}
 		want := []string{"core_ready", "pelican_update", "pelican_update", terminal}
 		for _, eventType := range want {

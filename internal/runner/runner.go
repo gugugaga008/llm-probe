@@ -67,7 +67,7 @@ func (run *activeRun) emit(eventType string, payload any) {
 		return
 	}
 	terminal := eventType == "completed" || eventType == "adv_completed" || eventType == "error" || eventType == "cancelled"
-	lifecycle := terminal || eventType == "core_ready" || eventType == "pelican_update" || strings.HasPrefix(eventType, "adv_")
+	lifecycle := terminal || eventType == "core_ready" || eventType == "pelican_update"
 	if eventType == "pelican_progress" {
 		run.clearProgress(payload.(probe.PelicanProgress).Kind)
 	}
@@ -149,8 +149,9 @@ func (rn *Runner) Start(req AuditRequest) (string, error) {
 	if req.DrawPromptMode != probe.DrawModePelican {
 		req.DrawPromptMode = probe.DrawModeRandom
 	}
+	req.AdvancedTests = slices.Clone(req.AdvancedTests)
 	for index, key := range req.AdvancedTests {
-		if probe.AdvancedName(key) == "" || slices.Contains(req.AdvancedTests[:index], key) {
+		if !probe.AdvancedAllowed(key, req.ExpectedModel) || slices.Contains(req.AdvancedTests[:index], key) {
 			return "", fmt.Errorf("invalid advanced test: %s", key)
 		}
 	}
@@ -319,7 +320,11 @@ func (rn *Runner) execute(ctx context.Context, ar *activeRun, ch store.Channel, 
 		rec.ReturnedModel = req.Model
 	}
 	if len(req.AdvancedTests) > 0 {
-		rec.AdvancedTests = rn.runAdvancedItems(ctx, ar, cfg, req.Model, req.Effort, req.AdvancedTests, req.ContextLength)
+		rec.AdvancedTests = runAdvancedItems(ctx, ar, cfg, client, req)
+		if ctx.Err() != nil {
+			ar.emit("cancelled", map[string]string{"message": "已取消本次检测"})
+			return
+		}
 	}
 	usageMu.Lock()
 	rec.TotalInputTokens, rec.TotalOutputTokens, rec.TotalCachedTokens = usage.InputTokens, usage.OutputTokens, usage.CachedTokens
@@ -448,9 +453,9 @@ func (rn *Runner) runChecks(ctx context.Context, ar *activeRun, req AuditRequest
 	rec.HealthChecks = append(rec.HealthChecks, items...)
 }
 
-func (rn *Runner) runAdvancedItems(ctx context.Context, ar *activeRun, cfg provider.ChannelConfig, model, effort string, keys []string, length string) []store.AdvancedTestItem {
-	items := make([]store.AdvancedTestItem, 0, len(keys))
-	for _, key := range keys {
+func runAdvancedItems(ctx context.Context, ar *activeRun, cfg provider.ChannelConfig, client *provider.Client, req AuditRequest) []store.AdvancedTestItem {
+	items := make([]store.AdvancedTestItem, 0, len(req.AdvancedTests))
+	for _, key := range req.AdvancedTests {
 		if ctx.Err() != nil {
 			break
 		}
@@ -458,15 +463,19 @@ func (rn *Runner) runAdvancedItems(ctx context.Context, ar *activeRun, cfg provi
 		var item store.AdvancedTestItem
 		switch key {
 		case "tokenizer":
-			item = probe.RunTokenizerFingerprintWithProgress(ctx, rn.client, cfg, model, func(done, total int, label string) {
+			item = probe.RunTokenizerFingerprintWithProgress(ctx, client, cfg, req.Model, func(done, total int, label string) {
 				ar.emit("adv_progress", map[string]any{"key": key, "done": done, "total": total, "label": label})
 			})
 		case "multi_needle":
-			item = probe.RunMultiNeedle(ctx, rn.client, cfg, model, effort, length)
+			item = probe.RunMultiNeedle(ctx, client, cfg, req.Model, req.Effort, req.ContextLength)
 		case "ifbench":
-			item = probe.RunIFBench(ctx, rn.client, cfg, model, effort)
+			item = probe.RunIFBench(ctx, client, cfg, req.Model, req.Effort)
 		case "multi_if":
-			item = probe.RunMultiIF(ctx, rn.client, cfg, model, effort)
+			item = probe.RunMultiIF(ctx, client, cfg, req.Model, req.Effort)
+		case "knowledge_cutoff":
+			item = probe.RunKnowledgeCutoff(ctx, client, cfg, req.Model, req.Effort)
+		case "native_audio":
+			item = probe.RunNativeAudio(ctx, client, cfg, req.Model, req.Effort)
 		}
 		items = append(items, item)
 		ar.emit("adv_item_done", item)

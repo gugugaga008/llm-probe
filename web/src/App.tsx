@@ -24,7 +24,7 @@ import type {
 } from './types';
 import { PROTO_INFO } from './types';
 import { mergeChecks } from './utils/audit';
-import { resolveTarget, targetOptions } from './utils/targetModel';
+import { resolveTarget, targetOptions, targetTests } from './utils/targetModel';
 import { BrandIcon } from './components/Icons';
 import { Header } from './components/Header';
 import { LogDrawer } from './components/LogDrawer';
@@ -217,6 +217,10 @@ export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lo
     advancedTests: [],
     contextLength: '256k',
   });
+
+  useEffect(() => {
+    setOpts(prev => ({ ...prev, advancedTests: targetTests(prev.advancedTests, target.id, true) }));
+  }, [target.id]);
 
   const [isRunning, setIsRunning] = useState(false);
   const [runId, setRunId] = useState<string | null>(null);
@@ -420,7 +424,14 @@ export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lo
   }, [stopStream]);
 
   useEffect(() => {
+    const redirectAdvanced = () => {
+      if (window.location.pathname.replace(/\/+$/, '') === `${getBasePath()}/advanced`) {
+        window.history.replaceState(null, '', `${getBasePath()}/`);
+      }
+    };
+    redirectAdvanced();
     const onPopState = () => {
+      redirectAdvanced();
       if (narrowViewport.matches) setRailOpen(false);
       const parsed = parsePathname(window.location.pathname);
       if (parsed.view !== 'report') {
@@ -650,7 +661,8 @@ export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lo
         navigate('home');
         return;
       }
-      if (comparison.fpRounds <= 0 && !opts.checkHealth && !opts.checkTools && opts.pelicanMode === 'off' && opts.advancedTests.length === 0) {
+      const advancedTests = targetTests(opts.advancedTests, selection.id, selection.id !== target.id);
+      if (opts.speedRounds <= 0 && comparison.fpRounds <= 0 && !opts.checkHealth && !opts.checkTools && opts.pelicanMode === 'off' && advancedTests.length === 0) {
         notify('请至少启用一项基础或高级专项检查', 'warn');
         return;
       }
@@ -673,6 +685,7 @@ export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lo
         const payload: AuditOptions = {
           ...opts,
           ...comparison,
+          advancedTests,
           channelId,
           model: model.trim(),
           drawPromptTitle: opts.drawPromptMode === 'random' ? opts.drawPromptTitle : '',
@@ -718,6 +731,10 @@ export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lo
           if (!data || !labels[data.stage]) return;
           setStage(data.stage);
           setLiveStatusText(data.message || labels[data.stage]);
+        });
+
+        onAuditEvent('adv_item_start', (item) => {
+          if (item?.name) setLiveStatusText(`正在执行${item.name}…`);
         });
 
         onAuditEvent('health_item', (item) => {

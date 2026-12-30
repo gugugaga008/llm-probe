@@ -23,7 +23,10 @@ func (client *Client) callResponses(ctx context.Context, cfg ChannelConfig, req 
 	case "low", "medium", "high", "xhigh":
 		payload["reasoning"] = map[string]any{"effort": req.Effort}
 	}
-	if turn := req.turn; turn != nil {
+	if turn := req.turn; turn != nil || len(req.AudioWAV) > 0 {
+		if turn == nil {
+			turn = &TurnOptions{}
+		}
 		if turn.JSONSchema != nil {
 			payload["text"] = map[string]any{"format": map[string]any{"type": "json_schema", "name": "answer", "strict": true, "schema": turn.JSONSchema}}
 		}
@@ -33,8 +36,8 @@ func (client *Client) callResponses(ctx context.Context, cfg ChannelConfig, req 
 				payload["tool_choice"] = map[string]any{"type": "function", "name": tool.Name}
 			}
 		}
-		if len(turn.Results) > 0 || len(turn.History) > 0 {
-			input := req.messages(nil)
+		if len(req.AudioWAV) > 0 || len(turn.Results) > 0 || len(turn.History) > 0 {
+			input := req.messages(nil, "input_text")
 			for _, result := range turn.Results {
 				call := result.Call
 				input = append(input, map[string]any{"type": "function_call", "call_id": call.ID, "name": call.Name, "arguments": call.Arguments}, map[string]any{"type": "function_call_output", "call_id": call.ID, "output": result.Output})
