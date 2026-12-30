@@ -7,8 +7,89 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
+
+func TestOpenAIParameterFallbacks(t *testing.T) {
+	for _, protocol := range []string{ProtoOpenAI, ProtoResponses} {
+		t.Run(protocol, func(t *testing.T) {
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				var payload map[string]json.RawMessage
+				if err := json.NewDecoder(request.Body).Decode(&payload); err != nil {
+					t.Error(err)
+					return
+				}
+				attempt := calls.Add(1)
+				if protocol == ProtoOpenAI && attempt == 1 {
+					if string(payload["max_tokens"]) != "48" || payload["max_completion_tokens"] != nil || string(payload["prompt_cache_key"]) != `"journal"` {
+						t.Errorf("incorrect initial payload: %s", payload)
+					}
+					http.Error(writer, `{"error":{"message":"Unsupported parameter: 'max_tokens'. Use 'max_completion_tokens' instead."}}`, http.StatusBadRequest)
+					return
+				}
+				limit, keyAttempt := "max_output_tokens", int32(1)
+				if protocol == ProtoOpenAI {
+					limit, keyAttempt = "max_completion_tokens", 2
+				}
+				if string(payload[limit]) != "48" || payload["max_tokens"] != nil || string(payload["model"]) != `"test"` {
+					t.Errorf("incorrect limit: %s", payload)
+				}
+				if attempt == keyAttempt {
+					if string(payload["prompt_cache_key"]) != `"journal"` {
+						t.Error("missing cache key")
+					}
+					http.Error(writer, `unknown field "prompt_cache_key"`, http.StatusBadRequest)
+					return
+				}
+				if payload["prompt_cache_key"] != nil || attempt != keyAttempt+1 {
+					t.Errorf("unexpected retry: attempt %d, %s", attempt, payload)
+				}
+				fmt.Fprint(writer, `{"choices":[{"message":{"content":"ok"}}],"output":[{"content":[{"text":"ok"}]}]}`)
+			}))
+			defer server.Close()
+			req := ChatRequest{Model: "test", Prompt: "question", PromptCacheKey: "journal", MaxTokens: 48}
+			result, err := NewClient().StreamChat(t.Context(), ChannelConfig{Proto: protocol, BaseURL: server.URL}, req, func(event StreamEvent) {
+				if event.StatusCode != http.StatusOK {
+					t.Errorf("intermediate status %d", event.StatusCode)
+				}
+			})
+			if err != nil || !result.CacheKeyRejected || result.Text != "ok" {
+				t.Fatalf("result=%+v err=%v", result, err)
+			}
+		})
+	}
+}
+
+func TestOpenAIParameterFallbackBoundaries(t *testing.T) {
+	for _, test := range []struct {
+		status   int
+		message  string
+		attempts int32
+	}{
+		{400, "unknown parameter: prompt_cache_key", 2},
+		{400, "use max_completion_tokens instead", 2},
+		{400, "prompt_cache_key must be a string", 1},
+		{400, "unsupported parameter: temperature", 1},
+		{429, "unknown field prompt_cache_key", 1},
+		{500, "max_completion_tokens unavailable", 1},
+	} {
+		t.Run(test.message, func(t *testing.T) {
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				calls.Add(1)
+				http.Error(writer, test.message, test.status)
+			}))
+			defer server.Close()
+			cfg := ChannelConfig{Proto: ProtoOpenAI, BaseURL: server.URL}
+			_, err := NewClient().StreamChat(t.Context(), cfg, ChatRequest{PromptCacheKey: "journal", MaxTokens: 48}, nil)
+			if err == nil || calls.Load() != test.attempts {
+				t.Fatalf("attempts=%d error=%v", calls.Load(), err)
+			}
+		})
+	}
+}
 
 func TestAudioPayloads(t *testing.T) {
 	for _, protocol := range []string{ProtoOpenAI, ProtoResponses, ProtoAnthropic} {

@@ -14,6 +14,9 @@ func (client *Client) callResponses(ctx context.Context, cfg ChannelConfig, req 
 	if req.MaxTokens > 0 {
 		payload["max_output_tokens"] = req.MaxTokens
 	}
+	if req.PromptCacheKey != "" {
+		payload["prompt_cache_key"] = req.PromptCacheKey
+	}
 	if req.Temperature != nil {
 		payload["temperature"] = *req.Temperature
 	}

@@ -19,6 +19,9 @@ func (client *Client) callOpenAI(ctx context.Context, cfg ChannelConfig, req Cha
 	if req.MaxTokens > 0 {
 		payload["max_tokens"] = req.MaxTokens
 	}
+	if req.PromptCacheKey != "" {
+		payload["prompt_cache_key"] = req.PromptCacheKey
+	}
 	if req.Temperature != nil {
 		payload["temperature"] = *req.Temperature
 	}
@@ -51,6 +54,19 @@ func (client *Client) callOpenAI(ctx context.Context, cfg ChannelConfig, req Cha
 	}
 	payload["messages"] = messages
 	return client.sendChat(ctx, cfg, req, payload, parseOpenAI, onEvent)
+}
+
+func retryOpenAIParameter(payload map[string]any, message string) bool {
+	if limit, exists := payload["max_tokens"]; exists && strings.Contains(message, "max_completion_tokens") {
+		delete(payload, "max_tokens")
+		payload["max_completion_tokens"] = limit
+		return true
+	}
+	if _, exists := payload["prompt_cache_key"]; exists && unsupportedParameter(message, "prompt_cache_key") {
+		delete(payload, "prompt_cache_key")
+		return true
+	}
+	return false
 }
 
 type chatMessage struct {

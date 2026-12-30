@@ -319,7 +319,7 @@ func TestAuditEmitsOrderedStagesAndProtocolHealth(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.After(3 * time.Second)
+	deadline := time.After(6 * time.Second)
 	var types []string
 	for {
 		ch, backlog, done, found := runner.Subscribe(runID)

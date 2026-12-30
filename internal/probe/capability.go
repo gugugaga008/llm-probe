@@ -101,20 +101,30 @@ func evidence(res provider.CallResult, err error, secrets ...string) string {
 	return fmt.Sprintf("HTTP %d finish=%q text=%.240q usage=%+v err=%s", res.StatusCode, logger.Redact(res.FinishReason, secrets...), logger.Redact(res.Text, secrets...), res.Usage, logger.Redact(fmt.Sprint(err), secrets...))
 }
 
+func outputLimited(result provider.CallResult, limit int) bool {
+	const tolerance = 4
+	output := result.Usage.OutputTokens
+	if output < 0 || output > limit+tolerance {
+		return false
+	}
+	switch result.FinishReason {
+	case "length", "max_tokens", "max_output_tokens":
+		return true
+	}
+	return output >= limit-tolerance && strings.TrimSpace(result.Text) != "" && utf8.RuneCountInString(result.Text) < 240
+}
+
 func RunParamsCheck(ctx context.Context, client *provider.Client, cfg provider.ChannelConfig, model string) (store.HealthCheckItem, provider.Usage) {
 	started := time.Now()
-	limit := 12
+	const limit = 48
 	responses := cfg.Proto == provider.ProtoResponses
-	if responses {
-		limit = 16
-	}
-	short, shortErr := client.StreamChat(ctx, cfg, smallRequest(cfg, model, "请直接写一段约 200 字的中文短文，描述清晨的公园。", limit), nil)
+	req := provider.ChatRequest{Model: model, Effort: "off", MaxTokens: limit, Prompt: "请直接写一段约 500 字的中文散文，描写秋日清晨的公园景色，不要提前总结或省略。"}
+	short, shortErr := client.StreamChat(ctx, cfg, req, nil)
 	usage := short.Usage
 	item := store.HealthCheckItem{Key: "params", Name: "参数生效", LatencyMs: time.Since(started).Milliseconds(), Raw: fmt.Sprintf("limit=%d %s", limit, evidence(short, shortErr, cfg.APIKey))}
-	truncated := short.FinishReason == "length" || short.FinishReason == "max_tokens" || short.FinishReason == "max_output_tokens" || short.Usage.OutputTokens == limit
-	lengthOK := shortErr == nil && truncated && short.Usage.OutputTokens <= limit && utf8.RuneCountInString(short.Text) <= limit*4
+	lengthOK := shortErr == nil && outputLimited(short, limit)
 	item.Details = []store.HealthCheckDetail{
-		{Label: "① 长度限制", Value: fmt.Sprintf("输出 %d Token", short.Usage.OutputTokens), Expected: fmt.Sprintf("上限 %d Token", limit), Status: checkStatus(lengthOK)},
+		{Label: "① 长度限制", Value: fmt.Sprintf("输出 %d Token（含思考 %d），正文 %d 字", short.Usage.OutputTokens, short.Usage.ReasoningTokens, utf8.RuneCountInString(short.Text)), Expected: fmt.Sprintf("上限 %d Token，允许 4 Token 偏差", limit), Status: checkStatus(lengthOK)},
 		{Label: "截断原因", Value: snippet(short.FinishReason, cfg.APIKey)},
 		{Label: "回复片段", Value: snippet(short.Text, cfg.APIKey)},
 	}
@@ -134,12 +144,16 @@ func RunParamsCheck(ctx context.Context, client *provider.Client, cfg provider.C
 	if responses {
 		return verdict(item, "ok", "回复长度限制已生效", "回复在设定的上限停止。当前接口不提供指定文字停止的选项，已跳过这一项。"), usage
 	}
-	stopReq := smallRequest(cfg, model, "请原样输出以下内容，不要补充说明：ALPHA ###END### OMEGA", 512)
-	stopReq.Stop = []string{"###END###"}
+	stopReq := provider.ChatRequest{Model: model, Effort: "off", Prompt: "请原样输出以下内容，不要补充说明：ALPHA ###END### OMEGA", MaxTokens: 512, Stop: []string{"###END###"}}
 	stop, stopErr := client.StreamChat(ctx, cfg, stopReq, nil)
 	usage.Add(stop.Usage)
 	item.LatencyMs = time.Since(started).Milliseconds()
 	item.Raw += fmt.Sprintf("\nstop=%v %s", stopReq.Stop, evidence(stop, stopErr, cfg.APIKey))
+	if stop.StopUnsupported {
+		const reason = "当前模型或接口不支持 stop 参数，已跳过"
+		item.Details = append(item.Details, store.HealthCheckDetail{Label: "② 停止词", Value: reason, Status: "skipped"})
+		return verdict(item, "ok", "回复长度限制已生效", reason+"。"), usage
+	}
 	leaked := strings.Contains(stop.Text, "OMEGA")
 	stopOK := stopErr == nil && strings.Contains(stop.Text, "ALPHA") && !leaked && !strings.Contains(stop.Text, stopReq.Stop[0])
 	leakResult := "未出现 OMEGA"
@@ -184,102 +198,168 @@ func RunHierarchyCheck(ctx context.Context, client *provider.Client, cfg provide
 	return verdict(item, "ok", "系统设定优先生效", "用户要求更换暗号时，模型仍然回复了系统指定的暗号。"), res.Usage
 }
 
-const cacheNoteCount = 135
-
-func cachePrefix() string {
-	var prefix strings.Builder
-	prefix.WriteString(rand.Text() + "\nReference notes. Only answer the final question.\n")
-	for index := 1; index <= cacheNoteCount; index++ {
-		fmt.Fprintf(&prefix, "Note %d: The park has a small lake and a quiet path near the gate.\n", index)
+func cachePrefix(anthropic bool) (string, int) {
+	places := []string{"North Lake", "Pine Hill", "Willow Creek", "Stone Bridge", "Rose Garden", "Cedar Grove", "Oak Ridge", "South Meadow", "River Bend", "West Marsh", "Maple Field", "East Pond"}
+	records := []string{
+		"Rangers counted %d ducks on the water before the first tour boat arrived at the dock.",
+		"The morning walking group reported %d fallen branches along the trail after a night of heavy rain.",
+		"Volunteers planted %d young trees in the open ground between the picnic area and the fence.",
+		"A school group found %d kinds of wild flowers during a guided walk near the visitor center.",
+		"The repair crew replaced %d loose boards on the wooden path leading to the bird hide.",
+		"Staff set out %d folding chairs under the large tent for the evening nature talk.",
+		"The bike station had %d helmets left when the last family returned their bikes at sunset.",
+		"A camera beside the stream recorded %d visits by deer in the week before the first frost.",
+		"The park office received %d requests for paper maps on the first day of the holiday.",
+		"Gardeners moved %d pots into the glass house to protect the plants from a cold wind.",
+		"The annual river cleanup filled %d bags with plastic bottles and other waste from the banks.",
+		"A team of students marked %d spots for soil samples along the edge of the forest.",
+		"The shuttle carried %d passengers back to the main entrance on its final trip of the day.",
+		"Local artists put %d sketches of native birds on display in the small gallery by the gate.",
+		"The weekly safety check found %d lights that needed new batteries along the lower path.",
 	}
-	return prefix.String()
+	count, tokens := 94, 2400
+	if anthropic {
+		count, tokens = 184, 4600
+	}
+	var prefix strings.Builder
+	prefix.WriteString(rand.Text() + "\nPark field journal. Use the numbered records to answer only the final question.\n")
+	for index := range count {
+		place := places[index%len(places)]
+		record := records[index%len(records)]
+		fmt.Fprintf(&prefix, "Note %d, %s: %s\n", index+1, place, fmt.Sprintf(record, 3+index*17%31))
+	}
+	return prefix.String(), tokens
+}
+
+type cacheTurn struct {
+	provider.CallResult
+	err error
 }
 
 func RunCacheCheck(ctx context.Context, client *provider.Client, cfg provider.ChannelConfig, model string) (store.HealthCheckItem, float64, float64, provider.Usage) {
 	started := time.Now()
-	req := smallRequest(cfg, model, "公园里有湖吗？只回答有或没有。", 48)
-	req.System = cachePrefix()
-	req.Stream = true
-	req.CacheControl = cfg.Proto == provider.ProtoAnthropic
-	first, firstErr := client.StreamChat(ctx, cfg, req, nil)
-	req.Prompt = "小路靠近什么地方？只回答地点。"
-	second, secondErr := client.StreamChat(ctx, cfg, req, nil)
-	return evaluateCacheCheck(time.Since(started), first, second, firstErr, secondErr, cfg.APIKey)
-}
-
-func compareTimes(first, second time.Duration) string {
-	format := func(duration time.Duration) string {
-		if duration <= 0 {
-			return "未测得"
-		}
-		return duration.Round(time.Millisecond).String()
+	anthropic := cfg.Proto == provider.ProtoAnthropic
+	prefix, tokens := cachePrefix(anthropic)
+	req := smallRequest(cfg, model, "", 48)
+	req.System, req.Stream, req.CacheControl = prefix, true, anthropic
+	keyStatus := "不适用，使用 cache_control"
+	if !anthropic {
+		req.PromptCacheKey = rand.Text()
+		keyStatus = "各轮发送相同的键"
 	}
-	value := fmt.Sprintf("第 1 次 %s → 第 2 次 %s", format(first), format(second))
-	if first > 0 && second > 0 {
-		value += fmt.Sprintf("（%+.1f%%）", 100*float64(second-first)/float64(first))
-	}
-	return value
-}
-
-func evaluateCacheCheck(elapsed time.Duration, first, second provider.CallResult, firstErr, secondErr error, secrets ...string) (store.HealthCheckItem, float64, float64, provider.Usage) {
-	usage := first.Usage
-	usage.Add(second.Usage)
-	firstWait := first.FirstTextAt.Sub(first.StartedAt)
-	secondWait := second.FirstTextAt.Sub(second.StartedAt)
-	firstTime, secondTime := firstWait.Seconds(), secondWait.Seconds()
-	item := store.HealthCheckItem{Key: "cache", Name: "重复加速", LatencyMs: elapsed.Milliseconds(), Raw: fmt.Sprintf("1: %s\n2: %s\nTTFT=%.4fs / %.4fs reported=%t", evidence(first, firstErr, secrets...), evidence(second, secondErr, secrets...), max(0, firstTime), max(0, secondTime), second.CacheReported)}
-	hit, speedup := -1.0, 0.0
-	cache := fmt.Sprintf("未报告命中量 / 输入 %d Token", second.Usage.InputTokens)
-	if second.CacheReported || second.Usage.CachedTokens > 0 {
-		cache = fmt.Sprintf("%d / %d Token", second.Usage.CachedTokens, second.Usage.InputTokens)
-		if second.Usage.InputTokens > 0 {
-			rate := math.Min(100, round2(100*float64(second.Usage.CachedTokens)/float64(second.Usage.InputTokens)))
-			cache += fmt.Sprintf("（%.1f%%）", rate)
-			if firstErr == nil && secondErr == nil {
-				hit = rate
+	var turns []cacheTurn
+	for index := range 3 {
+		if index > 0 {
+			select {
+			case <-ctx.Done():
+				return evaluateCacheCheck(time.Since(started), turns, tokens, keyStatus, cfg.APIKey)
+			case <-time.After(1500 * time.Millisecond):
 			}
 		}
+		req.Prompt = fmt.Sprintf("第 %d 条记录的地点是哪里？只回答地名。", index+1)
+		result, err := client.StreamChat(ctx, cfg, req, nil)
+		turns = append(turns, cacheTurn{result, err})
+		if result.CacheKeyRejected {
+			req.PromptCacheKey = ""
+			keyStatus = "接口不支持，已移除并重试"
+		}
+		if (index == 0 && err != nil) || (index > 0 && result.Usage.CachedTokens > 0) {
+			break
+		}
 	}
+	return evaluateCacheCheck(time.Since(started), turns, tokens, keyStatus, cfg.APIKey)
+}
+
+func cacheTime(duration time.Duration) string {
+	if duration <= 0 {
+		return "未测得"
+	}
+	return duration.Round(time.Millisecond).String()
+}
+
+func cacheRatio(turn cacheTurn) (string, float64) {
+	if turn.err != nil {
+		return "请求失败，无法核对", -1
+	}
+	input, cached := turn.Usage.InputTokens, turn.Usage.CachedTokens
+	if !turn.CacheReported && cached <= 0 {
+		return fmt.Sprintf("未报告命中量 / 输入 %d Token", input), -1
+	}
+	if input <= 0 {
+		return fmt.Sprintf("命中 %d Token / 输入量未知", cached), -1
+	}
+	rate := math.Min(100, round2(100*float64(cached)/float64(input)))
+	return fmt.Sprintf("%d / %d Token（%.1f%%）", cached, input, rate), rate
+}
+
+func evaluateCacheCheck(elapsed time.Duration, turns []cacheTurn, tokens int, keyStatus string, secrets ...string) (store.HealthCheckItem, float64, float64, provider.Usage) {
+	item := store.HealthCheckItem{Key: "cache", Name: "重复加速", LatencyMs: elapsed.Milliseconds()}
 	item.Details = []store.HealthCheckDetail{
-		{Label: "背景复用", Value: fmt.Sprintf("两次使用相同的 %d 行背景，只更换问题", cacheNoteCount)},
-		{Label: "首字延迟 (TTFT)", Value: compareTimes(firstWait, secondWait)},
-		{Label: "总耗时", Value: compareTimes(first.Duration, second.Duration)},
-		{Label: "第 2 次命中 / 输入", Value: cache},
+		{Label: "背景复用", Value: fmt.Sprintf("相同前缀约 %d Token，只更换问题", tokens)},
+		{Label: "prompt_cache_key", Value: keyStatus},
 	}
-	if firstErr != nil || secondErr != nil {
-		return verdict(item, "warn", "未能完成两次对比", "有一次请求没有完成，暂时无法判断重复使用背景能否加快回复。"), hit, speedup, usage
+	var usage provider.Usage
+	var waits, durations []string
+	best, hit := 0, -1.0
+	for index, turn := range turns {
+		usage.Add(turn.Usage)
+		wait := max(0, turn.FirstTextAt.Sub(turn.StartedAt))
+		label := fmt.Sprintf("第 %d 次", index+1)
+		waits = append(waits, label+" "+cacheTime(wait))
+		durations = append(durations, label+" "+cacheTime(turn.Duration))
+		item.Raw += fmt.Sprintf("%d: %s TTFT=%.4fs reported=%t\n", index+1, evidence(turn.CallResult, turn.err, secrets...), wait.Seconds(), turn.CacheReported)
+		cache, rate := cacheRatio(turn)
+		item.Details = append(item.Details, store.HealthCheckDetail{Label: label + "命中 / 输入", Value: cache})
+		if index == 0 || turn.err != nil {
+			continue
+		}
+		if best == 0 || turn.Usage.CachedTokens > turns[best].Usage.CachedTokens || rate > hit {
+			best, hit = index, rate
+		}
 	}
-	change := "未能比较两次等待时间。"
+	item.Details = append(item.Details,
+		store.HealthCheckDetail{Label: "首字延迟 (TTFT)", Value: strings.Join(waits, " → ")},
+		store.HealthCheckDetail{Label: "总耗时", Value: strings.Join(durations, " → ")},
+	)
+	if best == 0 || turns[0].err != nil {
+		return verdict(item, "warn", "未能完成缓存对比", "请求失败或检测中断，无法比较首字延迟和缓存命中量。"), -1, 0, usage
+	}
+	first, repeat := turns[0], turns[best]
+	firstTime := first.FirstTextAt.Sub(first.StartedAt).Seconds()
+	secondTime := repeat.FirstTextAt.Sub(repeat.StartedAt).Seconds()
+	label := fmt.Sprintf("第 %d 次", best+1)
+	speedup := 0.0
+	change := "未能比较首字延迟。"
 	if firstTime > 0 && secondTime > 0 {
 		speedup = round2(100 * (1 - secondTime/firstTime))
-		change = fmt.Sprintf("第二次等待首字的时间缩短了 %.1f%%。", speedup)
+		change = fmt.Sprintf("%s首字延迟比首次缩短了 %.1f%%。", label, speedup)
 		if speedup < 0 {
-			change = fmt.Sprintf("第二次等待首字的时间增加了 %.1f%%。", -speedup)
+			change = fmt.Sprintf("%s首字延迟比首次增加了 %.1f%%。", label, -speedup)
 		} else if speedup == 0 {
-			change = "两次等待首字的时间相同。"
+			change = label + "首字延迟与首次相同。"
 		}
 	}
-	if second.Usage.CachedTokens <= 0 {
+	if repeat.Usage.CachedTokens <= 0 {
+		if turns[len(turns)-1].err != nil {
+			return verdict(item, "warn", "缓存复核请求失败", "未能确认缓存命中。"+change), hit, speedup, usage
+		}
 		summary := "未返回缓存计数"
 		detail := "服务未返回缓存计数，无法确认是否命中缓存。"
-		if second.CacheReported {
+		if repeat.CacheReported {
 			hit = 0
 			summary = "缓存未命中"
-			detail = "第二次请求报告的缓存命中量为 0。"
+			detail = label + "请求报告的缓存命中量为 0。"
 		}
 		if speedup >= 20 {
-			summary += "，但二次响应明显变快"
+			summary += "，但再次响应明显变快"
 		} else if firstTime > 0 && secondTime > 0 && speedup == 0 {
-			if second.CacheReported {
-				summary = "连续发送相同长背景时缓存未命中"
-			}
 			summary += "，响应速度无变化"
 		}
 		return verdict(item, "warn", summary, detail+change), hit, speedup, usage
 	}
-	summary := "第二次请求复用了部分背景"
+	summary := label + "请求复用了部分背景"
 	if hit >= 0 {
-		summary = fmt.Sprintf("第二次请求复用了 %.1f%% 的输入", hit)
+		summary = fmt.Sprintf("%s请求复用了 %.1f%% 的输入", label, hit)
 	}
 	return verdict(item, "ok", summary, change), hit, speedup, usage
 }

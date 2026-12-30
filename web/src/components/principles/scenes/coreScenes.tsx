@@ -151,7 +151,7 @@ export function CacheScene({ style, mode, step }: PrincipleSceneProps) {
       {again && <Tag x={654} y={iso ? 219 : 222} tone={tone} wait={2.6}>{bad ? '复用 0%' : '复用 86%'}</Tag>}
     </>}
     <Bench x={150} y={iso ? 206 : 258} iso={iso}><Documents iso={iso}/></Bench>
-    <Tag x={150} y={iso ? 35 : 50}>135 行</Tag>
+    <Tag x={150} y={iso ? 35 : 50}>固定背景</Tag>
     <Bench x={500} y={iso ? 222 : 260} iso={iso} tone="purple"><Robot iso={iso} bad={bad}/></Bench>
     {step === 0 && <><Stamp x={558} y={62} bad={false} wait={2.48}/><Tag x={322} y={152} tone="mint" wait={2.65}>已接收</Tag></>}
     {bad ? <>

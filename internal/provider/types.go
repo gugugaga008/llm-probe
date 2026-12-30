@@ -35,17 +35,18 @@ func (c ChannelConfig) Timeout() time.Duration {
 
 // ChatRequest describes a direct, harness-free LLM API request.
 type ChatRequest struct {
-	Model        string   `json:"model"`
-	Prompt       string   `json:"prompt"`
-	System       string   `json:"system,omitempty"`
-	Effort       string   `json:"effort,omitempty"` // default | off | low | medium | high | xhigh
-	MaxTokens    int      `json:"maxTokens,omitempty"`
-	Temperature  *float64 `json:"temperature,omitempty"`
-	Stream       bool     `json:"stream"`
-	Stop         []string `json:"stop,omitempty"`
-	CacheControl bool     `json:"cacheControl,omitempty"`
-	AudioWAV     []byte   `json:"-"`
-	turn         *TurnOptions
+	Model          string   `json:"model"`
+	Prompt         string   `json:"prompt"`
+	System         string   `json:"system,omitempty"`
+	Effort         string   `json:"effort,omitempty"` // default | off | low | medium | high | xhigh
+	MaxTokens      int      `json:"maxTokens,omitempty"`
+	Temperature    *float64 `json:"temperature,omitempty"`
+	Stream         bool     `json:"stream"`
+	Stop           []string `json:"stop,omitempty"`
+	CacheControl   bool     `json:"cacheControl,omitempty"`
+	PromptCacheKey string   `json:"promptCacheKey,omitempty"`
+	AudioWAV       []byte   `json:"-"`
+	turn           *TurnOptions
 }
 
 type Tool struct {
@@ -126,25 +127,27 @@ type StreamEvent struct {
 
 // CallResult summarizes a completed streaming or non-streaming call.
 type CallResult struct {
-	ResponseID     string        `json:"responseId"`
-	ObjectType     string        `json:"objectType"`
-	FinishReason   string        `json:"finishReason"`
-	SawDone        bool          `json:"sawDone"`
-	StreamedEvents int           `json:"streamedEvents"`
-	InvalidFrame   bool          `json:"invalidFrame"`
-	CacheReported  bool          `json:"cacheReported"`
-	ToolCalls      []ToolCall    `json:"toolCalls,omitempty"`
-	ThinkingText   string        `json:"thinkingText"`
-	Text           string        `json:"text"`
-	ReturnedModel  string        `json:"returnedModel"`
-	Usage          Usage         `json:"usage"`
-	StartedAt      time.Time     `json:"startedAt"`
-	FirstThinkAt   time.Time     `json:"firstThinkAt"`
-	FirstTextAt    time.Time     `json:"firstTextAt"`
-	CompletedAt    time.Time     `json:"completedAt"`
-	ChunkTimes     []time.Time   `json:"chunkTimes"`
-	StatusCode     int           `json:"statusCode"`
-	Duration       time.Duration `json:"duration"`
+	ResponseID       string        `json:"responseId"`
+	ObjectType       string        `json:"objectType"`
+	FinishReason     string        `json:"finishReason"`
+	SawDone          bool          `json:"sawDone"`
+	StreamedEvents   int           `json:"streamedEvents"`
+	InvalidFrame     bool          `json:"invalidFrame"`
+	CacheReported    bool          `json:"cacheReported"`
+	CacheKeyRejected bool          `json:"-"`
+	StopUnsupported  bool          `json:"-"`
+	ToolCalls        []ToolCall    `json:"toolCalls,omitempty"`
+	ThinkingText     string        `json:"thinkingText"`
+	Text             string        `json:"text"`
+	ReturnedModel    string        `json:"returnedModel"`
+	Usage            Usage         `json:"usage"`
+	StartedAt        time.Time     `json:"startedAt"`
+	FirstThinkAt     time.Time     `json:"firstThinkAt"`
+	FirstTextAt      time.Time     `json:"firstTextAt"`
+	CompletedAt      time.Time     `json:"completedAt"`
+	ChunkTimes       []time.Time   `json:"chunkTimes"`
+	StatusCode       int           `json:"statusCode"`
+	Duration         time.Duration `json:"duration"`
 }
 
 // ProtocolProbeResult reports whether a specific protocol endpoint responded successfully.

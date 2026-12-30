@@ -10,6 +10,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -155,26 +157,76 @@ func providerError(event string, data []byte) error {
 	return fmt.Errorf("provider %s: %.400s", event, detail.Message)
 }
 
+var parameterName = regexp.MustCompile(`[a-z0-9_]+`)
+
+func unsupportedParameter(message, name string) bool {
+	type rejection struct{ Param, Code, Message string }
+	var body struct {
+		rejection
+		Error rejection
+	}
+	if json.Unmarshal([]byte(message), &body) == nil {
+		detail := body.Error
+		if detail == (rejection{}) {
+			detail = body.rejection
+		}
+		if detail.Param != "" && detail.Param != name {
+			return false
+		}
+		if detail != (rejection{}) {
+			message = detail.Param + " " + detail.Code + " " + detail.Message
+		}
+	}
+	if strings.Contains(message, "unsupported_value") || strings.Contains(message, "unsupported value") || !slices.Contains(parameterName.FindAllString(message, -1), name) {
+		return false
+	}
+	for _, marker := range []string{"unsupported", "not supported", "does not support", "not allowed", "unknown parameter", "unknown field", "unknown argument", "unknown_parameter", "unknown_field", "unrecognized", "unexpected keyword", "unexpected field", "not permitted", "extra_forbidden", "不支持", "未知参数"} {
+		if strings.Contains(message, marker) {
+			return true
+		}
+	}
+	return false
+}
+
 func (client *Client) sendChat(ctx context.Context, cfg ChannelConfig, req ChatRequest, payload map[string]any, parse parseFrame, onEvent func(StreamEvent)) (res CallResult, err error) {
 	endpoint := ResolveChatEndpoint(cfg.BaseURL, cfg.Proto, cfg.ChatPath)
-	httpReq, err := client.newRequest(ctx, http.MethodPost, endpoint, payload, cfg)
-	if err != nil {
-		return res, err
-	}
-	res.StartedAt = time.Now()
 	defer func() {
 		res.CompletedAt = time.Now()
 		res.Duration = res.CompletedAt.Sub(res.StartedAt)
 	}()
-	resp, err := client.HTTP.Do(httpReq)
-	if err != nil {
-		return res, err
+	var resp *http.Response
+	for {
+		httpReq, requestErr := client.newRequest(ctx, http.MethodPost, endpoint, payload, cfg)
+		res.StartedAt = time.Now()
+		if requestErr != nil {
+			return res, requestErr
+		}
+		resp, err = client.HTTP.Do(httpReq)
+		if err != nil {
+			return res, err
+		}
+		if resp.StatusCode != http.StatusBadRequest {
+			break
+		}
+		message := readErrorDetail(resp)
+		resp.Body.Close()
+		detail := strings.ToLower(message)
+		if cfg.Proto != ProtoAnthropic && retryOpenAIParameter(payload, detail) {
+			res.CacheKeyRejected = req.PromptCacheKey != "" && payload["prompt_cache_key"] == nil
+			continue
+		}
+		res.StopUnsupported = len(req.Stop) > 0 && (unsupportedParameter(detail, "stop") || unsupportedParameter(detail, "stop_sequences"))
+		err = errors.New(formatHTTPError(resp, message))
+		break
 	}
-	defer resp.Body.Close()
 	res.StatusCode = resp.StatusCode
 	if onEvent != nil {
 		onEvent(StreamEvent{StatusCode: resp.StatusCode, At: time.Now()})
 	}
+	if err != nil {
+		return res, err
+	}
+	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return res, errors.New(readErrorBody(resp))
 	}
@@ -292,15 +344,25 @@ func (c *Client) newRequest(ctx context.Context, method, endpoint string, body a
 }
 
 func readErrorBody(resp *http.Response) string {
+	return formatHTTPError(resp, readErrorDetail(resp))
+}
+
+func readErrorDetail(resp *http.Response) string {
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(body))
+}
+
+func formatHTTPError(resp *http.Response, msg string) string {
 	ctx := ""
 	if resp.Request != nil && resp.Request.URL != nil {
 		ctx = fmt.Sprintf(" (%s %s)", resp.Request.Method, resp.Request.URL.String())
 	}
-	b, err := io.ReadAll(io.LimitReader(resp.Body, 4096))
-	if err != nil || len(b) == 0 {
+	if msg == "" {
 		return fmt.Sprintf("HTTP %d%s", resp.StatusCode, ctx)
 	}
-	msg := strings.TrimSpace(string(b))
 	if len(msg) > 400 {
 		msg = msg[:400] + "…"
 	}

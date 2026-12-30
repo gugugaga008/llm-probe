@@ -386,7 +386,7 @@ function Stopper({ iso, bad, stop }: Inspection & { stop: boolean }) {
           <circle cy="-5" r="6" fill="white" stroke={navy} strokeWidth="3"/>
         </g>
         <path d="M-30 -130H30L44 -116V-84L30 -70H-30L-44 -84V-116Z" fill={paint(tone)} stroke="white" strokeWidth="3"/>
-        <Label x={0} y={-100} size={stop ? 21 : 31} fill={navy}>{stop ? 'END' : '12'}</Label>
+        <Label x={0} y={-100} size={stop ? 21 : 31} fill={navy}>{stop ? 'END' : '48'}</Label>
       </g>
     </g>
     {bad && <Pop x={-12} y={-15} wait={1.05}><Impact/></Pop>}
@@ -438,7 +438,7 @@ export function ParamsScene({ style, mode, step }: PrincipleSceneProps) {
     <At x={298} y={57}>
       <rect x="-197" y="-34" width="394" height="68" rx="19" className="pr-glass"/>
       <Tag x={-132} y={0} width={100} tone={stop ? 'purple' : 'gold'}>{stop ? '停止词' : '长度上限'}</Tag>
-      <Label x={53} y={0} size={23}>{stop ? 'stop="###END###"' : 'max_tokens=12'}</Label>
+      <Label x={53} y={0} size={23}>{stop ? 'stop="###END###"' : 'max_tokens=48'}</Label>
     </At>
     {stop ? <>
       <At x={244} y={139}>
@@ -463,7 +463,7 @@ export function ParamsScene({ style, mode, step }: PrincipleSceneProps) {
       <g className={bad ? 'pr-shake' : undefined}>
         <rect x="-78" y="-42" width="156" height="84" rx="21" className="pr-glass"/>
         <Label x={0} y={-18} size={17}>{stop ? '通过' : '实际输出'}</Label>
-        <Label x={0} y={14} size={30} fill={bad ? 'var(--bad)' : 'var(--ok)'}>{stop ? bad ? '0 / 2' : '2 / 2' : bad ? '68' : '12'}</Label>
+        <Label x={0} y={14} size={30} fill={bad ? 'var(--bad)' : 'var(--ok)'}>{stop ? bad ? '0 / 2' : '2 / 2' : bad ? '68' : '48'}</Label>
       </g>
       <Stamp x={67} y={-29} bad={bad} wait={bad ? 2.81 : 1.5}/>
     </Pop>}
