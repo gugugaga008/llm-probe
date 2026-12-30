@@ -200,7 +200,7 @@ export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lo
     fpForceLow: true,
     tokenizer: true,
     checkHealth: true,
-    checkTools: false,
+    checkTools: true,
     pelicanMode: '2d',
     drawPromptMode: 'random',
     drawPromptTitle: '',
