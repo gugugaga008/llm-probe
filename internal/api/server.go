@@ -79,6 +79,8 @@ func (s *Server) Handler() http.Handler {
 
 	mux.HandleFunc("GET /api/schedules", s.handleSchedules)
 	mux.HandleFunc("POST /api/schedules", s.handleSchedules)
+	mux.HandleFunc("POST /api/schedules/preview", s.handleSchedules)
+	mux.HandleFunc("POST /api/schedules/test-alert", s.handleSchedules)
 	mux.HandleFunc("PUT /api/schedules/{id}", s.handleSchedules)
 	mux.HandleFunc("DELETE /api/schedules/{id}", s.handleSchedules)
 	mux.HandleFunc("POST /api/schedules/{id}/toggle", s.handleSchedules)
@@ -392,6 +394,36 @@ func (s *Server) handleSchedules(w http.ResponseWriter, r *http.Request) {
 	var result any
 	var err error
 	switch r.Pattern {
+	case "POST /api/schedules/preview":
+		var input store.Schedule
+		if json.NewDecoder(r.Body).Decode(&input) != nil {
+			writeJSON(w, 400, map[string]string{"error": "invalid JSON"})
+			return
+		}
+		next, problem := scheduler.NextRuns(input, time.Now(), 3)
+		if problem != nil {
+			result = map[string]any{"valid": false, "nextRuns": []time.Time{}, "error": problem.Error()}
+		} else {
+			result = map[string]any{"valid": true, "nextRuns": next}
+		}
+	case "POST /api/schedules/test-alert":
+		var input struct {
+			store.AlertConfig
+			Config       *store.AlertConfig `json:"alertConfig"`
+			ScheduleName string             `json:"scheduleName"`
+		}
+		if json.NewDecoder(r.Body).Decode(&input) != nil {
+			writeJSON(w, 400, map[string]any{"ok": false, "message": "invalid JSON"})
+			return
+		}
+		if input.Config != nil {
+			input.AlertConfig = *input.Config
+		}
+		if problem := s.plans.TestAlert(r.Context(), input.AlertConfig, input.ScheduleName); problem != nil {
+			result = map[string]any{"ok": false, "message": problem.Error()}
+		} else {
+			result = map[string]any{"ok": true, "message": "测试告警已发送"}
+		}
 	case "GET /api/schedules":
 		result, err = s.store.ListSchedules()
 	case "GET /api/schedules/{id}/runs":
@@ -406,17 +438,12 @@ func (s *Server) handleSchedules(w http.ResponseWriter, r *http.Request) {
 		result = map[string]any{"ok": true, "message": "已开始采样"}
 	default:
 		input := store.Schedule{FPRounds: 1, CheckHealth: true, Enabled: true}
-		var raw map[string]json.RawMessage
-		body, decodeErr := io.ReadAll(r.Body)
-		if decodeErr != nil || json.Unmarshal(body, &raw) != nil || json.Unmarshal(body, &input) != nil {
+		if json.NewDecoder(r.Body).Decode(&input) != nil {
 			writeJSON(w, 400, map[string]string{"error": "invalid JSON"})
 			return
 		}
-		if _, ok := raw["checkHealth"]; !ok {
-			input.CheckHealth = true
-		}
 		result, err = s.plans.Save(id, input)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		if err != nil && !errors.Is(err, sql.ErrNoRows) && !errors.Is(err, scheduler.ErrBusy) {
 			writeJSON(w, 400, map[string]string{"error": err.Error()})
 			return
 		}

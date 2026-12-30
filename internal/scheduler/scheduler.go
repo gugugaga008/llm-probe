@@ -6,11 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"modellens/internal/logger"
+	"modellens/internal/probe"
 	"modellens/internal/runner"
 	"modellens/internal/store"
 )
@@ -37,33 +39,95 @@ func (scheduler *Scheduler) Save(id string, input store.Schedule) (store.Schedul
 	now := time.Now().UTC()
 	plan := store.Schedule{ID: fmt.Sprintf("sch_%d", now.UnixNano()), CreatedAt: now.Format(time.RFC3339)}
 	if id != "" {
+		if scheduler.running[id] != nil {
+			return plan, ErrBusy
+		}
 		previous, err := scheduler.store.GetSchedule(id)
 		if err != nil {
 			return plan, err
 		}
 		plan = previous
 	}
-	plan.Name, plan.Model, plan.Effort = strings.TrimSpace(input.Name), strings.TrimSpace(input.Model), input.Effort
-	if plan.Name == "" || plan.Model == "" {
+	input.ResolveTargets()
+	plan.Name, plan.Effort = strings.TrimSpace(input.Name), input.Effort
+	if plan.Name == "" || len(input.Targets) == 0 {
 		return plan, errors.New("请填写计划名称和模型")
 	}
-	if input.IntervalMinutes < 5 || input.IntervalMinutes > 1440 || input.MaxRuns < 0 || input.FPRounds < 0 || input.FPRounds > 3 {
+	if input.MaxRuns < 0 || input.FPRounds < 0 || input.FPRounds > 3 {
 		return plan, errors.New("采样间隔、次数或指纹轮数无效")
 	}
-	channel, err := scheduler.store.GetChannel(input.ChannelID)
-	if err != nil {
-		return plan, err
-	}
-	if channel == nil {
-		return plan, errors.New("未找到渠道")
+	plan.Targets = slices.Clone(input.Targets)
+	for index := range plan.Targets {
+		target := &plan.Targets[index]
+		target.Model = strings.TrimSpace(target.Model)
+		target.ExpectedModel = strings.TrimSpace(target.ExpectedModel)
+		if target.Model == "" {
+			return plan, errors.New("请选择模型")
+		}
+		if target.ExpectedModel == "" && target.Model == probe.AstraModel {
+			target.ExpectedModel = probe.AstraModel
+		}
+		channel, err := scheduler.store.GetChannel(target.ChannelID)
+		if err != nil {
+			return plan, err
+		}
+		if channel == nil {
+			return plan, errors.New("未找到中转站")
+		}
+		target.ChannelName = channel.Name
+		if slices.Contains(plan.Targets[:index], *target) {
+			return plan, errors.New("巡检目标重复")
+		}
+		if index == 0 {
+			plan.ChannelID, plan.ChannelName, plan.Brand, plan.Model = channel.ID, channel.Name, channel.Brand, target.Model
+		}
 	}
 	if plan.Effort == "" {
 		plan.Effort = "low"
 	}
-	plan.ChannelID, plan.ChannelName, plan.Brand = channel.ID, channel.Name, channel.Brand
+	if !slices.Contains([]string{"default", "off", "low", "medium", "high", "xhigh"}, plan.Effort) {
+		return plan, errors.New("思考强度无效")
+	}
+	for index, key := range input.AdvancedTests {
+		if probe.AdvancedName(key) == "" || slices.Contains(input.AdvancedTests[:index], key) {
+			return plan, errors.New("高级专项无效或重复")
+		}
+	}
+	if input.ContextLength == "" {
+		input.ContextLength = probe.DefaultContextLen
+	}
+	if probe.ContextTokens(input.ContextLength) == 0 {
+		return plan, errors.New("上下文长度无效")
+	}
+	plan.FPForceLow, plan.Tokenizer, plan.CheckTools = input.FPForceLow, input.Tokenizer, input.CheckTools
+	plan.AdvancedTests, plan.ContextLength = input.AdvancedTests, input.ContextLength
+	plan.AlertConfig = input.AlertConfig
+	if plan.AlertConfig.ConsecutiveFailures < 0 {
+		return plan, errors.New("连续失败阈值无效")
+	}
+	if plan.AlertConfig.ConsecutiveFailures == 0 {
+		plan.AlertConfig.ConsecutiveFailures = 1
+	}
+	if plan.AlertConfig.Enabled {
+		if !plan.AlertConfig.OnError && !plan.AlertConfig.OnDrift && !plan.AlertConfig.OnBadHealth {
+			return plan, errors.New("请至少选择一个告警条件")
+		}
+		if err := validateDestination(plan.AlertConfig); err != nil {
+			return plan, err
+		}
+	}
+	plan.ScheduleMode, plan.DailyTimes, plan.CronExpr = input.ScheduleMode, input.DailyTimes, strings.TrimSpace(input.CronExpr)
+	if plan.ScheduleMode == "" {
+		plan.ScheduleMode = Interval
+	}
 	plan.IntervalMinutes, plan.MaxRuns, plan.FPRounds = input.IntervalMinutes, input.MaxRuns, input.FPRounds
+	if plan.ScheduleMode != Interval {
+		plan.MaxRuns = 0
+	}
 	plan.CheckHealth, plan.Enabled = input.CheckHealth, input.Enabled
-	plan.Reschedule(now)
+	if err := reschedule(&plan, now); err != nil {
+		return plan, err
+	}
 	return plan, scheduler.store.SaveSchedule(plan)
 }
 
@@ -78,13 +142,18 @@ func (scheduler *Scheduler) Toggle(id string) (store.Schedule, error) {
 		return plan, ErrLimit
 	}
 	plan.Enabled = !plan.Enabled
-	plan.Reschedule(time.Now().UTC())
+	if err := reschedule(&plan, time.Now().UTC()); err != nil {
+		return plan, err
+	}
 	return plan, scheduler.store.SaveSchedule(plan)
 }
 
 func (scheduler *Scheduler) Delete(id string) error {
 	scheduler.mu.Lock()
 	defer scheduler.mu.Unlock()
+	if scheduler.running[id] != nil {
+		return ErrBusy
+	}
 	return scheduler.store.DeleteSchedule(id)
 }
 
@@ -155,8 +224,13 @@ func (scheduler *Scheduler) start(id string, manual bool) error {
 	}
 	now := time.Now().UTC()
 	if interrupted(plan) {
-		result := store.ScheduleRun{Status: "error", Error: "上次采样中断，未收到检测结果。", CreatedAt: plan.LastRunAt}
-		plan, err = scheduler.store.CompleteScheduleRun(id, result, "上次采样中断，请查看记录", now)
+		var results []store.ScheduleRun
+		for _, target := range plan.Targets {
+			result := store.ScheduleRun{Status: "error", Error: "上次采样中断，未收到检测结果。", CreatedAt: plan.LastRunAt}
+			setTarget(&result, target)
+			results = append(results, result)
+		}
+		plan, err = scheduler.store.CompleteScheduleRuns(id, results, "上次采样中断，请查看记录", now, plan.NextRunAt)
 		if err != nil {
 			return err
 		}
@@ -169,7 +243,9 @@ func (scheduler *Scheduler) start(id string, manual bool) error {
 	}
 	plan.LastStatus, plan.LastSummary = "running", "正在采样"
 	plan.LastRunAt = now.Format(time.RFC3339)
-	plan.Reschedule(now)
+	if err := reschedule(&plan, now); err != nil {
+		return err
+	}
 	if err := scheduler.store.SaveSchedule(plan); err != nil {
 		return err
 	}
@@ -182,11 +258,23 @@ func (scheduler *Scheduler) start(id string, manual bool) error {
 	return nil
 }
 
-func (scheduler *Scheduler) audit(ctx context.Context, plan store.Schedule) (store.Record, error) {
+func auditRequest(plan store.Schedule, target store.ScheduleTarget) runner.AuditRequest {
+	request := runner.AuditRequest{ScheduleID: plan.ID, ChannelID: target.ChannelID, Model: target.Model, ExpectedModel: target.ExpectedModel,
+		Effort: plan.Effort, SpeedRounds: 1, FPRounds: plan.FPRounds, FPForceLow: plan.FPForceLow, Tokenizer: plan.Tokenizer,
+		CheckHealth: &plan.CheckHealth, CheckTools: plan.CheckTools, ContextLength: plan.ContextLength, PelicanMode: "off"}
+	for _, key := range plan.AdvancedTests {
+		if probe.AdvancedAllowed(key, target.ExpectedModel) {
+			request.AdvancedTests = append(request.AdvancedTests, key)
+		}
+	}
+	return request
+}
+
+func (scheduler *Scheduler) audit(ctx context.Context, req runner.AuditRequest) (store.Record, error) {
 	if err := ctx.Err(); err != nil {
 		return store.Record{}, err
 	}
-	id, err := scheduler.runner.Start(runner.AuditRequest{ChannelID: plan.ChannelID, Model: plan.Model, Effort: plan.Effort, SpeedRounds: 1, FPRounds: plan.FPRounds, CheckHealth: &plan.CheckHealth, PelicanMode: "off"})
+	id, err := scheduler.runner.Start(req)
 	if err != nil {
 		return store.Record{}, err
 	}
@@ -235,21 +323,65 @@ func summarize(record store.Record, err error, fpRequested bool) (store.Schedule
 			result.HealthBad++
 		}
 	}
-	if result.HealthBad > 0 || record.FPStatus == "bad" {
+	var advanced []string
+	for _, item := range record.AdvancedTests {
+		score := fmt.Sprintf("%.0f%%", item.ScorePct)
+		if item.Status == "skipped" {
+			score = "跳过"
+		} else if item.ScorePct < 0 {
+			score = "失败"
+		}
+		advanced = append(advanced, item.Name+" "+score)
+		if item.Status == "bad" || item.Status == "error" {
+			result.Status = "bad"
+		} else if item.Status == "warn" && result.Status == "ok" {
+			result.Status = "warn"
+		}
+	}
+	result.AdvancedSummary = strings.Join(advanced, " · ")
+	if result.HealthBad > 0 || record.FPStatus == "bad" || (fpRequested && record.FPStatus == "skipped") {
 		result.Status = "bad"
-	} else if result.HealthWarn > 0 || record.FPStatus == "warn" || (fpRequested && record.FPStatus != "ok") {
+	} else if result.Status == "ok" && (result.HealthWarn > 0 || record.FPStatus == "warn" || (fpRequested && record.FPStatus != "ok")) {
 		result.Status = "warn"
 	}
 	return result, fmt.Sprintf("首字 %.2f 秒，每秒 %.1f 个词元", record.TTFTText, record.TPS)
 }
 
+func setTarget(run *store.ScheduleRun, target store.ScheduleTarget) {
+	run.TargetChannelID, run.TargetChannelName = target.ChannelID, target.ChannelName
+	run.TargetModel, run.ExpectedModel = target.Model, target.ExpectedModel
+}
+
 func (scheduler *Scheduler) sample(ctx context.Context, plan store.Schedule) {
-	record, err := scheduler.audit(ctx, plan)
-	result, summary := summarize(record, err, plan.FPRounds > 0)
+	var results []store.ScheduleRun
+	var summary string
+	normal := 0
+	for _, target := range plan.Targets {
+		record, err := scheduler.audit(ctx, auditRequest(plan, target))
+		result, text := summarize(record, err, plan.FPRounds > 0)
+		setTarget(&result, target)
+		result.CreatedAt = time.Now().UTC().Format(time.RFC3339Nano)
+		scheduler.notify(ctx, plan, target, &result, text)
+		if result.Drift && result.Status == "ok" {
+			result.Status = "warn"
+		}
+		if result.Status == "ok" {
+			normal++
+		}
+		results = append(results, result)
+		summary = text
+	}
+	if len(results) > 1 {
+		summary = fmt.Sprintf("%d / %d 个目标正常", normal, len(results))
+	}
 	scheduler.mu.Lock()
 	defer scheduler.mu.Unlock()
 	defer delete(scheduler.running, plan.ID)
-	_, err = scheduler.store.CompleteScheduleRun(plan.ID, result, summary, time.Now().UTC())
+	now := time.Now().UTC()
+	err := reschedule(&plan, now)
+	if err == nil {
+		_, err = scheduler.store.CompleteScheduleRuns(plan.ID, results, summary, now, plan.NextRunAt)
+	}
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		log.Printf("save schedule %s: %v", plan.ID, err)
 	}

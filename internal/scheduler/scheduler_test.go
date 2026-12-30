@@ -2,11 +2,13 @@ package scheduler
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -42,6 +44,80 @@ func newSchedulerFixture(t *testing.T, handler http.Handler) (*Scheduler, *store
 	t.Cleanup(func() { log.Close(); st.Close(); server.Close() })
 	rn := runner.New(st, provider.NewClient(), nil, log)
 	return New(st, rn), st, channel, server
+}
+
+func TestMultiTargetTrigger(t *testing.T) {
+	var calls, alerts atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		alerts.Add(1)
+		writer.WriteHeader(204)
+	}))
+	defer server.Close()
+	scheduler, st, channel, _ := newSchedulerFixture(t, http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		var body struct {
+			Model string `json:"model"`
+		}
+		if err := json.NewDecoder(request.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		if calls.Add(1)%2 == 1 {
+			if body.Model != "first" {
+				t.Error("wrong order")
+			}
+			http.Error(writer, "failure", 503)
+			return
+		}
+		if body.Model != "second" {
+			t.Error("wrong order")
+		}
+		sseHandler(writer, request)
+	}))
+	plan, err := scheduler.Save("", store.Schedule{Name: "two", Enabled: true, IntervalMinutes: 5, MaxRuns: 2,
+		Targets:       []store.ScheduleTarget{{ChannelID: channel.ID, Model: "first"}, {ChannelID: channel.ID, Model: "second", ExpectedModel: "custom"}},
+		AdvancedTests: []string{"native_audio", "knowledge_cutoff"}, Effort: "xhigh",
+		AlertConfig: store.AlertConfig{Enabled: true, OnError: true, ConsecutiveFailures: 2, Channel: "webhook", URL: server.URL}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for round := 1; round <= 2; round++ {
+		if err := scheduler.RunNow(plan.ID); err != nil {
+			t.Fatal(err)
+		}
+		got := waitForSchedule(t, st, plan.ID, func(current store.Schedule) bool { return current.CompletedRuns == round })
+		if got.Enabled != (round == 1) || got.LastStatus != "error" {
+			t.Fatal(got)
+		}
+		runs, err := st.ListScheduleRuns(plan.ID)
+		if err != nil || len(runs) != round*2 || runs[0].TargetModel != "second" || runs[0].TargetChannelName != channel.Name || runs[1].Status != "error" || runs[1].AlertSent != (round == 2) || runs[0].AlertSent {
+			t.Fatalf("runs=%+v err=%v", runs, err)
+		}
+		record, err := st.GetRecord(runs[0].RecordID)
+		if err != nil || record == nil || record.ScheduleID != plan.ID || record.ExpectedModel != "custom" || record.EffortUsed != "xhigh" || len(record.AdvancedTests) != 0 {
+			t.Fatalf("record=%+v err=%v", record, err)
+		}
+	}
+	if alerts.Load() != 1 || calls.Load() != 4 {
+		t.Fatalf("alerts=%d calls=%d", alerts.Load(), calls.Load())
+	}
+}
+
+func TestAstraRequestAndLegacyDefaults(t *testing.T) {
+	var plan store.Schedule
+	if err := json.Unmarshal([]byte(`{"channelId":"legacy","model":"m","fpRounds":2,"intervalMinutes":5}`), &plan); err != nil {
+		t.Fatal(err)
+	}
+	if !plan.FPForceLow || plan.ContextLength != "256k" || len(plan.Targets) != 1 || plan.Targets[0].ChannelID != "legacy" || plan.AlertConfig.ConsecutiveFailures != 1 {
+		t.Fatal(plan)
+	}
+	plan.AdvancedTests = []string{"tokenizer", "multi_needle", "knowledge_cutoff", "native_audio"}
+	plan.CheckHealth, plan.CheckTools, plan.Tokenizer = true, true, true
+	request := auditRequest(plan, store.ScheduleTarget{ExpectedModel: "gpt-6.3-astra"})
+	if len(request.AdvancedTests) != 4 || !request.FPForceLow || !request.Tokenizer || !request.CheckTools || !*request.CheckHealth || request.FPRounds != 2 {
+		t.Fatal(request)
+	}
+	if len(auditRequest(plan, plan.Targets[0]).AdvancedTests) != 2 {
+		t.Fatal("exclusive tests leaked")
+	}
 }
 
 func sseHandler(w http.ResponseWriter, r *http.Request) {

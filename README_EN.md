@@ -41,6 +41,9 @@
 - **Two-Phase Async Execution & Independent Retry**: Core speed and fingerprint results render immediately upon completion while 2D/3D drawings finish asynchronously in the background and patch the saved report; individual 2D or 3D retries, lower-effort retries, and prompt rerolls are supported directly from the report page.
 
 ### 5. Real-Time SSE Pipeline, Side-by-Side Comparison & Local Tooling
+
+- **Scheduled audits (v0.6.7)**: At `/schedules`, combine providers and models, preview the next three runs in server local time, and choose an interval, daily times or five-field cron. Targets run sequentially. Editing preserves history. Configure fingerprint, health, tool and advanced checks; cutoff and audio only run for GPT 6.3 Astra.
+- **Alerts**: Count consecutive problems per target and send notifications via webhook, Feishu, Telegram or Bark. Test delivery before saving. Keep the data directory and backups private: the local database contains notification credentials.
 - **GPT 6.3 Astra only**: Selecting this target enables two optional checks. The offline timeline samples four dated facts and one abstention question. It estimates knowledge coverage, not a training date or proof of browsing. The audio check (v0.6.5) sends a randomized five-second WAV via Chat Completions or Responses (skipped on Anthropic). Replay the original clip in the report to check the note count in each of three groups, the pitch contour, and which group has longer notes.
 - **Interactive test guide**: Open 原理 (`/principles`) to explore all 13 tests step by step. Switch between flat illustrations and a 2.5D isometric workshop, and compare normal and anomalous examples.
 - **Real-Time SSE Streaming**: Streams live progress and incremental updates (`stage`, `sample`, `pelican`, `core_ready`, `pelican_update`, `completed`, `error`, `cancelled`) to the browser.

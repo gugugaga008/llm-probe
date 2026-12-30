@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -397,11 +398,34 @@ func (s *Store) DeleteChannel(id string) error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err = tx.Exec(`DELETE FROM schedule_runs WHERE schedule_id IN (SELECT id FROM schedules WHERE json_extract(data, '$.channelId') = ?)`, id); err != nil {
+	plans, err := listJSON[Schedule](tx, `SELECT data FROM schedules WHERE json_extract(data, '$.channelId') = ?
+		OR EXISTS (SELECT 1 FROM json_each(data, '$.targets') WHERE json_extract(value, '$.channelId') = ?)`, id, id)
+	if err != nil {
 		return err
 	}
-	if _, err = tx.Exec(`DELETE FROM schedules WHERE json_extract(data, '$.channelId') = ?`, id); err != nil {
-		return err
+	for _, plan := range plans {
+		plan.Targets = slices.DeleteFunc(plan.Targets, func(target ScheduleTarget) bool { return target.ChannelID == id })
+		if len(plan.Targets) == 0 {
+			if _, err = tx.Exec(`DELETE FROM schedule_runs WHERE schedule_id=?`, plan.ID); err != nil {
+				return err
+			}
+			if _, err = tx.Exec(`DELETE FROM schedules WHERE id=?`, plan.ID); err != nil {
+				return err
+			}
+			continue
+		}
+		first := plan.Targets[0]
+		plan.ChannelID, plan.ChannelName, plan.Model = first.ChannelID, first.ChannelName, first.Model
+		if err = tx.QueryRow(`SELECT brand FROM channels WHERE id=?`, first.ChannelID).Scan(&plan.Brand); err != nil {
+			return err
+		}
+		data, err := json.Marshal(plan)
+		if err != nil {
+			return err
+		}
+		if _, err = tx.Exec(`UPDATE schedules SET data=? WHERE id=?`, string(data), plan.ID); err != nil {
+			return err
+		}
 	}
 	if _, err = tx.Exec(`DELETE FROM channels WHERE id = ?`, id); err != nil {
 		return err

@@ -42,6 +42,7 @@ type Logger struct {
 }
 
 var (
+	alertURLRe   = regexp.MustCompile(`(?i)(api\.telegram\.org/bot|/open-apis/bot/v2/hook/|api\.day\.app/|/webhooks?/)[^?\s"']+`)
 	queryValueRe = regexp.MustCompile(`[?&][^?&=#\s"]+=[^&#\s"]+`)
 	secretKeyRe  = regexp.MustCompile(`(?i)\b(sk-(?:ant-|proj-)?[A-Za-z0-9_-]{12,}|AIza[0-9A-Za-z_-]{16,}|cr_[A-Za-z0-9_-]{12,}|gsk_[A-Za-z0-9_-]{12,}|xai-[A-Za-z0-9_-]{12,})\b`)
 	bearerAuthRe = regexp.MustCompile(`(?i)(Bearer\s+)([^\s"',;]+)`)
@@ -57,6 +58,7 @@ func Redact(s string, secrets ...string) string {
 			s = strings.ReplaceAll(s, secret, "****")
 		}
 	}
+	s = alertURLRe.ReplaceAllString(s, "${1}****")
 	s = queryValueRe.ReplaceAllStringFunc(s, func(param string) string {
 		name, value, _ := strings.Cut(param, "=")
 		suffix := value[len(strings.TrimRight(value, `)':,`)):]
@@ -97,7 +99,7 @@ func redactMeta(meta map[string]any) map[string]any {
 	out := make(map[string]any, len(meta))
 	for k, v := range meta {
 		lowK := strings.ToLower(k)
-		if strings.Contains(lowK, "apikey") || strings.Contains(lowK, "api_key") || lowK == "authorization" || lowK == "secret" {
+		if strings.Contains(lowK, "apikey") || strings.Contains(lowK, "api_key") || lowK == "authorization" || lowK == "secret" || lowK == "bottoken" || lowK == "bot_token" {
 			if s, ok := v.(string); ok && s != "" {
 				out[k] = "****"
 				continue

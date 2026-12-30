@@ -48,20 +48,56 @@ export interface AdvancedRun {
   createdAt: string;
 }
 
-export interface Schedule {
-  id: string;
+export interface ScheduleTarget {
+  channelId: string;
+  channelName: string;
+  model: string;
+  expectedModel: string;
+}
+
+export interface AlertConfig {
+  enabled: boolean;
+  onDrift: boolean;
+  onError: boolean;
+  onBadHealth: boolean;
+  consecutiveFailures: number;
+  channel: 'webhook' | 'feishu' | 'telegram' | 'bark';
+  url: string;
+  secret: string;
+  botToken: string;
+  chatId: string;
+}
+
+export interface ScheduleRule {
+  scheduleMode: 'interval' | 'daily' | 'cron';
+  intervalMinutes: number;
+  dailyTimes: string[];
+  cronExpr: string;
+}
+
+export interface ScheduleInput extends ScheduleRule {
   name: string;
+  targets: ScheduleTarget[];
+  effort: Effort;
+  maxRuns: number;
+  fpRounds: number;
+  fpForceLow: boolean;
+  tokenizer: boolean;
+  checkHealth: boolean;
+  checkTools: boolean;
+  advancedTests: AdvancedTestKey[];
+  contextLength: ContextLenOption;
+  alertConfig: AlertConfig;
+  enabled: boolean;
+}
+
+export interface Schedule extends ScheduleInput {
+  id: string;
   channelId: string;
   channelName: string;
   brand: string;
   model: string;
-  effort: Effort;
-  intervalMinutes: number;
-  maxRuns: number;
   completedRuns: number;
-  fpRounds: number;
-  checkHealth: boolean;
-  enabled: boolean;
   nextRunAt: string;
   lastRunAt: string;
   lastStatus: string;
@@ -71,6 +107,14 @@ export interface Schedule {
 }
 
 export interface ScheduleRun {
+  targetChannelName: string;
+  targetModel: string;
+  expectedModel: string;
+  advancedSummary: string;
+  drift: boolean;
+  baseline: string;
+  alertSent: boolean;
+  alertError: string;
   id: string;
   scheduleId: string;
   recordId: string;

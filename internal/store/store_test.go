@@ -186,7 +186,7 @@ func TestCompleteScheduleRunAtomic(t *testing.T) {
 	if runs, err := st.ListScheduleRuns(plan.ID); err != nil || len(runs) != 0 {
 		t.Fatalf("run visible after rollback: %+v, err=%v", runs, err)
 	}
-	if got, err := st.GetSchedule(plan.ID); err != nil || got != plan {
+	if got, err := st.GetSchedule(plan.ID); err != nil || !reflect.DeepEqual(got, plan) {
 		t.Fatalf("schedule changed after rollback: %+v, err=%v", got, err)
 	}
 
@@ -202,8 +202,43 @@ func TestCompleteScheduleRunAtomic(t *testing.T) {
 	}
 	plan.CompletedRuns, plan.LastRunAt, plan.LastStatus, plan.LastSummary = 1, run.CreatedAt, run.Status, "done"
 	plan.UpdatedAt, plan.NextRunAt = run.CreatedAt, "2026-12-29T00:05:12Z"
-	if plans, err := st.ListSchedules(); err != nil || len(plans) != 1 || plans[0] != plan {
+	if plans, err := st.ListSchedules(); err != nil || len(plans) != 1 || !reflect.DeepEqual(plans[0], plan) {
 		t.Fatalf("unexpected schedule summary: %+v, err=%v", plans, err)
+	}
+}
+
+func TestDeleteChannelPreservesOtherTargets(t *testing.T) {
+	st, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	plan := Schedule{ID: "shared"}
+	for _, name := range []string{"first", "second", "third"} {
+		channel, err := st.CreateChannel(Channel{Name: name, Brand: name, BaseURL: "https://example.org"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan.Targets = append(plan.Targets, ScheduleTarget{ChannelID: channel.ID, ChannelName: name, Model: name})
+	}
+	plan.ChannelID = plan.Targets[0].ChannelID
+	if err := st.SaveSchedule(plan); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CompleteScheduleRun(plan.ID, ScheduleRun{Status: "ok"}, "done", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []ScheduleTarget{plan.Targets[2], plan.Targets[0]} {
+		if err := st.DeleteChannel(target.ChannelID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := st.GetSchedule(plan.ID)
+	if err != nil || len(got.Targets) != 1 || got.ChannelID != plan.Targets[1].ChannelID || got.Brand != "second" || got.Model != "second" {
+		t.Fatal(got, err)
+	}
+	if runs, err := st.ListScheduleRuns(plan.ID); err != nil || len(runs) != 1 {
+		t.Fatal(runs, err)
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"sync"
@@ -16,6 +17,7 @@ import (
 )
 
 type AuditRequest struct {
+	ScheduleID      string   `json:"-"`
 	ChannelID       string   `json:"channelId"`
 	Model           string   `json:"model"`
 	ExpectedModel   string   `json:"expectedModel"`
@@ -121,6 +123,8 @@ type Runner struct {
 func New(st *store.Store, client *provider.Client, fpMgr *probe.FingerprintManager, lg *logger.Logger) *Runner {
 	return &Runner{store: st, client: client, fpMgr: fpMgr, logger: lg, runs: map[string]*activeRun{}, draws: make(map[drawKey]*drawAttempt)}
 }
+
+func (rn *Runner) HTTPClient() *http.Client { return rn.client.HTTP }
 
 func (rn *Runner) Start(req AuditRequest) (string, error) {
 	ch, err := rn.store.GetChannel(req.ChannelID)
@@ -260,7 +264,7 @@ func (rn *Runner) execute(ctx context.Context, ar *activeRun, ch store.Channel, 
 	}
 	rec := store.Record{
 		ID: fmt.Sprintf("rec_%d", time.Now().UnixNano()), ChannelID: ch.ID, ChannelName: ch.Name, Brand: ch.Brand, CustomIcon: ch.CustomIcon,
-		Proto: ch.Proto, BaseURL: ch.BaseURL, DeclaredModel: req.Model, ExpectedModel: req.ExpectedModel, EffortUsed: req.Effort,
+		ScheduleID: req.ScheduleID, Proto: ch.Proto, BaseURL: ch.BaseURL, DeclaredModel: req.Model, ExpectedModel: req.ExpectedModel, EffortUsed: req.Effort,
 		StreamSmooth: true, TokenizerOK: true, FPStatus: "skipped", FPSprite: ch.Brand, FPVerdict: "未检测指纹", CacheHitPct: -1,
 		PelicanMode: req.PelicanMode, DrawPromptMode: drawSpec.Mode, DrawPromptTitle: drawSpec.Title, ContextLength: req.ContextLength, CreatedAt: time.Now().Format(time.RFC3339),
 	}

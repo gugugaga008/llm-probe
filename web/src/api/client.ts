@@ -17,6 +17,9 @@ import type {
   ContextLenOption,
   Effort,
   Schedule,
+  ScheduleInput,
+  ScheduleRule,
+  AlertConfig,
   ScheduleRun,
 } from '../types';
 
@@ -206,9 +209,11 @@ export const api = {
     return source;
   },
   listSchedules: () => req<Schedule[]>('/api/schedules'),
-  createSchedule: (body: { name: string; channelId: string; model: string; effort: Effort; intervalMinutes: number; maxRuns: number; fpRounds: number; checkHealth: boolean; enabled: boolean }) =>
+  previewSchedule: (body: ScheduleRule) => req<{ valid: boolean; nextRuns: string[]; error?: string }>('/api/schedules/preview', { method: 'POST', body: JSON.stringify(body) }),
+  testAlert: (config: AlertConfig, scheduleName: string) => req<{ ok: boolean; message: string }>('/api/schedules/test-alert', { method: 'POST', body: JSON.stringify({ ...config, scheduleName }) }),
+  createSchedule: (body: ScheduleInput) =>
     req<Schedule>('/api/schedules', { method: 'POST', body: JSON.stringify(body) }),
-  updateSchedule: (id: string, body: { name: string; channelId: string; model: string; effort: Effort; intervalMinutes: number; maxRuns: number; fpRounds: number; checkHealth: boolean; enabled: boolean }) =>
+  updateSchedule: (id: string, body: ScheduleInput) =>
     req<Schedule>(`/api/schedules/${id}`, { method: 'PUT', body: JSON.stringify(body) }),
   deleteSchedule: (id: string) => req<{ ok: boolean }>(`/api/schedules/${id}`, { method: 'DELETE' }),
   toggleSchedule: (id: string) => req<Schedule>(`/api/schedules/${id}/toggle`, { method: 'POST' }),

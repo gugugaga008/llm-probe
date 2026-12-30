@@ -87,7 +87,7 @@ function parsePathname(pathname: string): { view: ViewName; reportId: string | n
   const clean = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname || '/';
   if (clean === '/' || clean === '') return { view: 'home', reportId: null };
   if (clean === '/compare') return { view: 'compare', reportId: null };
-  if (clean === '/records') return { view: 'history', reportId: null };
+  if (clean === '/records' || clean === '/history') return { view: 'history', reportId: null };
   if (clean === '/providers' || clean === '/channels') return { view: 'channels', reportId: null };
   if (clean === '/settings') return { view: 'settings', reportId: null };
   if (clean === '/advanced') return { view: 'home', reportId: null };
@@ -1130,6 +1130,7 @@ export function App({ onLogout, lowCodes }: { onLogout?: () => Promise<void>; lo
               />
             ) : view === 'schedules' ? (
               <SchedulesView
+                refModels={refModels}
                 channels={channels}
                 notify={notify}
                 schedules={schedules}

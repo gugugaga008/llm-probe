@@ -48,58 +48,117 @@ type AdvancedRun struct {
 	CreatedAt         string             `json:"createdAt"`
 }
 
+type ScheduleTarget struct {
+	ChannelID     string `json:"channelId"`
+	ChannelName   string `json:"channelName"`
+	Model         string `json:"model"`
+	ExpectedModel string `json:"expectedModel"`
+}
+
+type AlertConfig struct {
+	Enabled             bool   `json:"enabled"`
+	OnDrift             bool   `json:"onDrift"`
+	OnError             bool   `json:"onError"`
+	OnBadHealth         bool   `json:"onBadHealth"`
+	ConsecutiveFailures int    `json:"consecutiveFailures"`
+	Channel             string `json:"channel"`
+	URL                 string `json:"url"`
+	Secret              string `json:"secret"`
+	BotToken            string `json:"botToken"`
+	ChatID              string `json:"chatId"`
+}
+
 type Schedule struct {
-	ID              string `json:"id"`
-	Name            string `json:"name"`
-	ChannelID       string `json:"channelId"`
-	ChannelName     string `json:"channelName"`
-	Brand           string `json:"brand"`
-	Model           string `json:"model"`
-	Effort          string `json:"effort"`
-	IntervalMinutes int    `json:"intervalMinutes"`
-	MaxRuns         int    `json:"maxRuns"`
-	CompletedRuns   int    `json:"completedRuns"`
-	FPRounds        int    `json:"fpRounds"`
-	CheckHealth     bool   `json:"checkHealth"`
-	Enabled         bool   `json:"enabled"`
-	NextRunAt       string `json:"nextRunAt"`
-	LastRunAt       string `json:"lastRunAt"`
-	LastStatus      string `json:"lastStatus"`
-	LastSummary     string `json:"lastSummary"`
-	CreatedAt       string `json:"createdAt"`
-	UpdatedAt       string `json:"updatedAt"`
+	Targets         []ScheduleTarget `json:"targets"`
+	ScheduleMode    string           `json:"scheduleMode"`
+	DailyTimes      []string         `json:"dailyTimes"`
+	CronExpr        string           `json:"cronExpr"`
+	FPForceLow      bool             `json:"fpForceLow"`
+	Tokenizer       bool             `json:"tokenizer"`
+	CheckTools      bool             `json:"checkTools"`
+	AdvancedTests   []string         `json:"advancedTests"`
+	ContextLength   string           `json:"contextLength"`
+	AlertConfig     AlertConfig      `json:"alertConfig"`
+	ID              string           `json:"id"`
+	Name            string           `json:"name"`
+	ChannelID       string           `json:"channelId"`
+	ChannelName     string           `json:"channelName"`
+	Brand           string           `json:"brand"`
+	Model           string           `json:"model"`
+	Effort          string           `json:"effort"`
+	IntervalMinutes int              `json:"intervalMinutes"`
+	MaxRuns         int              `json:"maxRuns"`
+	CompletedRuns   int              `json:"completedRuns"`
+	FPRounds        int              `json:"fpRounds"`
+	CheckHealth     bool             `json:"checkHealth"`
+	Enabled         bool             `json:"enabled"`
+	NextRunAt       string           `json:"nextRunAt"`
+	LastRunAt       string           `json:"lastRunAt"`
+	LastStatus      string           `json:"lastStatus"`
+	LastSummary     string           `json:"lastSummary"`
+	CreatedAt       string           `json:"createdAt"`
+	UpdatedAt       string           `json:"updatedAt"`
+}
+
+func (plan *Schedule) UnmarshalJSON(data []byte) error {
+	type plain Schedule
+	plan.FPForceLow = true
+	plan.ScheduleMode = "interval"
+	plan.ContextLength = "256k"
+	plan.AlertConfig.ConsecutiveFailures = 1
+	if err := json.Unmarshal(data, (*plain)(plan)); err != nil {
+		return err
+	}
+	plan.ResolveTargets()
+	return nil
+}
+
+func (plan *Schedule) ResolveTargets() {
+	if len(plan.Targets) == 0 && plan.ChannelID != "" {
+		plan.Targets = []ScheduleTarget{{ChannelID: plan.ChannelID, ChannelName: plan.ChannelName, Model: plan.Model}}
+	}
 }
 
 func (plan Schedule) Exhausted() bool {
 	return plan.MaxRuns > 0 && plan.CompletedRuns >= plan.MaxRuns
 }
 
-func (plan *Schedule) Reschedule(now time.Time) {
+func (plan *Schedule) Reschedule(now time.Time, next string) {
 	plan.UpdatedAt = now.Format(time.RFC3339)
 	plan.NextRunAt = ""
 	if plan.Exhausted() {
 		plan.Enabled = false
 	}
 	if plan.Enabled {
-		plan.NextRunAt = now.Add(time.Duration(plan.IntervalMinutes) * time.Minute).Format(time.RFC3339)
+		plan.NextRunAt = next
 	}
 }
 
 type ScheduleRun struct {
-	ID           string  `json:"id"`
-	ScheduleID   string  `json:"scheduleId"`
-	RecordID     string  `json:"recordId"`
-	Status       string  `json:"status"`
-	TTFTText     float64 `json:"ttftText"`
-	TPS          float64 `json:"tps"`
-	FPStatus     string  `json:"fpStatus"`
-	FPMatchModel string  `json:"fpMatchModel"`
-	FPConfidence float64 `json:"fpConfidence"`
-	HealthOK     int     `json:"healthOk"`
-	HealthWarn   int     `json:"healthWarn"`
-	HealthBad    int     `json:"healthBad"`
-	Error        string  `json:"error,omitempty"`
-	CreatedAt    string  `json:"createdAt"`
+	TargetChannelID   string  `json:"targetChannelId"`
+	TargetChannelName string  `json:"targetChannelName"`
+	TargetModel       string  `json:"targetModel"`
+	ExpectedModel     string  `json:"expectedModel"`
+	AdvancedSummary   string  `json:"advancedSummary"`
+	Drift             bool    `json:"drift"`
+	Baseline          string  `json:"baseline"`
+	Failures          int     `json:"failures"`
+	AlertSent         bool    `json:"alertSent"`
+	AlertError        string  `json:"alertError"`
+	ID                string  `json:"id"`
+	ScheduleID        string  `json:"scheduleId"`
+	RecordID          string  `json:"recordId"`
+	Status            string  `json:"status"`
+	TTFTText          float64 `json:"ttftText"`
+	TPS               float64 `json:"tps"`
+	FPStatus          string  `json:"fpStatus"`
+	FPMatchModel      string  `json:"fpMatchModel"`
+	FPConfidence      float64 `json:"fpConfidence"`
+	HealthOK          int     `json:"healthOk"`
+	HealthWarn        int     `json:"healthWarn"`
+	HealthBad         int     `json:"healthBad"`
+	Error             string  `json:"error,omitempty"`
+	CreatedAt         string  `json:"createdAt"`
 }
 
 func readJSON[Value any](row interface{ Scan(...any) error }) (Value, error) {
@@ -112,7 +171,9 @@ func readJSON[Value any](row interface{ Scan(...any) error }) (Value, error) {
 	return value, err
 }
 
-func listJSON[Value any](db *sql.DB, query string, args ...any) ([]Value, error) {
+func listJSON[Value any](db interface {
+	Query(string, ...any) (*sql.Rows, error)
+}, query string, args ...any) ([]Value, error) {
 	rows, err := db.Query(query, args...)
 	if err != nil {
 		return nil, err
@@ -175,7 +236,21 @@ func (st *Store) SaveSchedule(schedule Schedule) error {
 	return err
 }
 
+func (st *Store) LastTargetRun(id string, target ScheduleTarget) (ScheduleRun, error) {
+	return readJSON[ScheduleRun](st.db.QueryRow(`SELECT data FROM schedule_runs WHERE schedule_id=?
+		AND json_extract(data,'$.targetChannelId')=? AND json_extract(data,'$.targetModel')=?
+		AND json_extract(data,'$.expectedModel')=? ORDER BY created_at DESC,rowid DESC LIMIT 1`,
+		id, target.ChannelID, target.Model, target.ExpectedModel))
+}
+
 func (st *Store) CompleteScheduleRun(id string, run ScheduleRun, summary string, now time.Time) (Schedule, error) {
+	return st.CompleteScheduleRuns(id, []ScheduleRun{run}, summary, now, "")
+}
+
+func (st *Store) CompleteScheduleRuns(id string, runs []ScheduleRun, summary string, now time.Time, next string) (Schedule, error) {
+	if len(runs) == 0 {
+		return Schedule{}, fmt.Errorf("empty schedule run")
+	}
 	tx, err := st.db.Begin()
 	if err != nil {
 		return Schedule{}, err
@@ -185,34 +260,39 @@ func (st *Store) CompleteScheduleRun(id string, run ScheduleRun, summary string,
 	if err != nil {
 		return Schedule{}, err
 	}
-	run.ScheduleID = id
-	if run.ID == "" {
-		run.ID = fmt.Sprintf("sample_%s_%d", id, now.UnixNano())
-	}
-	recovered := run.CreatedAt != ""
-	if !recovered {
-		run.CreatedAt = now.Format(time.RFC3339Nano)
-	}
-	plan.CompletedRuns++
-	plan.LastRunAt, plan.LastStatus, plan.LastSummary = run.CreatedAt, run.Status, summary
-	if recovered && !plan.Exhausted() {
-		plan.UpdatedAt = now.Format(time.RFC3339)
-	} else {
-		plan.Reschedule(now)
-	}
-
-	body, err := json.Marshal(run)
-	if err != nil {
-		return Schedule{}, err
-	}
-	if _, err = tx.Exec(`INSERT INTO schedule_runs(id,schedule_id,record_id,created_at,data) VALUES(?,?,?,?,?)`, run.ID, id, run.RecordID, run.CreatedAt, string(body)); err != nil {
-		return Schedule{}, err
-	}
-	if run.RecordID != "" {
-		if _, err = tx.Exec(`UPDATE records SET schedule_id=? WHERE id=?`, id, run.RecordID); err != nil {
+	severity := map[string]int{"ok": 1, "warn": 2, "bad": 3, "error": 4}
+	plan.LastStatus = runs[0].Status
+	for index, run := range runs {
+		run.ScheduleID = id
+		if run.ID == "" {
+			run.ID = fmt.Sprintf("sample_%s_%d_%d", id, now.UnixNano(), index)
+		}
+		if run.CreatedAt == "" {
+			run.CreatedAt = now.Format(time.RFC3339Nano)
+		}
+		if severity[run.Status] > severity[plan.LastStatus] {
+			plan.LastStatus = run.Status
+		}
+		plan.LastRunAt = run.CreatedAt
+		body, err := json.Marshal(run)
+		if err != nil {
 			return Schedule{}, err
 		}
+		if _, err = tx.Exec(`INSERT INTO schedule_runs(id,schedule_id,record_id,created_at,data) VALUES(?,?,?,?,?)`, run.ID, id, run.RecordID, run.CreatedAt, string(body)); err != nil {
+			return Schedule{}, err
+		}
+		if run.RecordID != "" {
+			if _, err = tx.Exec(`UPDATE records SET schedule_id=? WHERE id=? AND schedule_id=''`, id, run.RecordID); err != nil {
+				return Schedule{}, err
+			}
+		}
 	}
+	plan.CompletedRuns++
+	plan.LastSummary = summary
+	if next == "" && (plan.ScheduleMode == "" || plan.ScheduleMode == "interval") {
+		next = now.Add(time.Duration(plan.IntervalMinutes) * time.Minute).Format(time.RFC3339)
+	}
+	plan.Reschedule(now, next)
 	data, err := json.Marshal(plan)
 	if err != nil {
 		return Schedule{}, err

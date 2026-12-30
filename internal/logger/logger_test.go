@@ -14,6 +14,19 @@ func TestRedactQueryValues(t *testing.T) {
 	}
 }
 
+func TestRedactAlertCredentials(t *testing.T) {
+	for _, endpoint := range []string{"https://api.telegram.org/botprivate/sendMessage", "https://open.feishu.cn/open-apis/bot/v2/hook/private", "https://api.day.app/private", "https://example.org/webhooks/private?token=private"} {
+		if strings.Contains(Redact(endpoint), "private") {
+			t.Fatal("alert endpoint leaked")
+		}
+	}
+	for _, value := range redactMeta(map[string]any{"botToken": "private", "secret": "private"}) {
+		if value != "****" {
+			t.Fatal("alert secret leaked")
+		}
+	}
+}
+
 func TestRedactEchoedKey(t *testing.T) {
 	const key = "opaque.channel+credential"
 	input := "HTTP 401 (POST https://example.test/chat?key=" + key + "): rejected " + key
